@@ -7,11 +7,25 @@ my set of skills for claude
 
 ## Установка на новом компьютере
 
+Нужен [Git for Windows](https://git-scm.com). Одна команда в PowerShell клонирует навыки в `%USERPROFILE%\.claude\skills`,
+включает синхронизацию с GitHub и дописывает правило в `%USERPROFILE%\.claude\CLAUDE.md`:
+
 ```powershell
-git clone https://github.com/Alex79LV/claude_skills.git "$env:USERPROFILE\.claude\skills"
+git clone https://github.com/Alex79LV/claude_skills.git "$env:USERPROFILE\.claude\skills"; powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
 ```
 
-Обновить: `git pull` в этой папке. После правки навыка — `git commit` и `git push`.
+Повторный запуск ничего не дублирует. Чтобы только пользоваться навыками без синхронизации, хватит `git clone`.
+
+### Синхронизация (папка `_setup`)
+
+| Файл | Что делает |
+|---|---|
+| `install.ps1` | клон (если его нет), три хука в `settings.json` (с резервной копией), правило в `CLAUDE.md` |
+| `skills-sync.sh` | вызывается хуками Stop и SessionEnd: проверяет изменения на токены и пароли, коммитит, делает push |
+| `claude-md-rule.md` | текст правила для `CLAUDE.md` |
+
+При старте сессии хук SessionStart делает `git pull`. После каждого ответа и при закрытии сессии новые и изменённые навыки
+сами уходят на GitHub. Отправлять может только владелец репозитория. У остальных push не пройдёт, и хук об этом сообщит.
 
 ## Как пользоваться
 
