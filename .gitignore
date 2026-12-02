@@ -1,0 +1,3 @@
+# Python bytecode cache: contains local absolute paths, never publish
+__pycache__/
+*.pyc
