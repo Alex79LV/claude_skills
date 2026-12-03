@@ -7,7 +7,9 @@
 #      Перед записью сохраняет копию settings.json.bak-<дата>.
 #   3. Дописывает в %USERPROFILE%\.claude\CLAUDE.md правила из claude-md-rule.md — каждое по отдельности, только те,
 #      которых там ещё нет (правило узнаётся по заголовку **…** в начале пункта). Поэтому повторный запуск на уже
-#      настроенном ПК добавляет новые правила и не дублирует старые. Перед записью сохраняет CLAUDE.md.bak-<дата>.
+#      настроенном ПК добавляет новые правила и не дублирует старые. В правило, которое уже есть, дописывает только
+#      недостающие подпункты «  - …» (по началу первой строки); остальной текст правила не меняет.
+#      Перед записью сохраняет CLAUDE.md.bak-<дата>.
 #   4. Ставит плагин-панель «Навыки» (skills-panel@local-skills) из _setup\skills-panel через Claude Code CLI.
 #      Плагин читается прямо из этой папки, поэтому обновляется вместе с git pull. Если каталог local-skills
 #      уже указывает на другую папку (старая установка), сначала снимает старую установку. Ключ -NoPanel пропускает шаг.
@@ -97,11 +99,67 @@ foreach ($line in $ruleText.Split("`n")) {
     if ($line -match '^- \*\*') { $rules += $line }
     elseif ($rules.Count -and $line.Trim()) { $rules[-1] += "`n" + $line }
 }
-$md = if (Test-Path $ClaudeMd) { [IO.File]::ReadAllText($ClaudeMd, $Utf8) } else { "# Общие правила для всех проектов`n" }
+$md = if (Test-Path $ClaudeMd) { [IO.File]::ReadAllText($ClaudeMd, $Utf8) -replace "`r`n", "`n" } else { "# Общие правила для всех проектов`n" }
 $addedRules = @()
+
+# Подпункты правила: строки «  - …» с их продолжением («    …»). Возвращает массив строк-подпунктов (с переводами строк).
+function Get-SubItems([string]$text) {
+    $items = @()
+    foreach ($l in $text.Split("`n")) {
+        if ($l -match '^  - ') { $items += $l }
+        elseif ($items.Count -and $l -match '^    \S') { $items[-1] += "`n" + $l }
+    }
+    return ,$items
+}
+# Ключ подпункта для сравнения: первые 50 знаков первой строки без отступа. Подпункт с изменённым началом
+# считается новым и будет дописан рядом со старым — тогда старый нужно убрать вручную.
+function Get-SubKey([string]$item) {
+    $first = $item.Split("`n")[0].Trim()
+    return $first.Substring(0, [Math]::Min(50, $first.Length))
+}
+
+# Дописать в уже существующее правило $title подпункты из $r, которых в CLAUDE.md ещё нет. Остальной текст
+# правила (в т. ч. факты этого ПК, дописанные на месте) не меняется. Новый подпункт ставится перед тем
+# подпунктом, что идёт за ним в claude-md-rule.md, если такой есть в CLAUDE.md, иначе — в конец правила.
+# ЧИТАЕТ и ПИШЕТ $script:md (текст в памяти). Возвращает число дописанных подпунктов.
+function Add-MissingSubItems([string]$title, [string]$r) {
+    $lines = [System.Collections.Generic.List[string]]($script:md.Split("`n"))
+    $start = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].StartsWith("- **$title**")) { $start = $i; break } }
+    if ($start -lt 0) { return 0 }   # заголовок есть, но не в начале пункта — не трогаем
+    $end = $start + 1                # конец правила: первая пустая строка или строка без отступа
+    while ($end -lt $lines.Count -and $lines[$end] -match '^\s+\S') { $end++ }
+    $have = Get-SubItems (($lines.GetRange($start, $end - $start)) -join "`n")
+    $haveKeys = @($have | ForEach-Object { Get-SubKey $_ })
+    $want = Get-SubItems $r
+    $n = 0
+    for ($k = $want.Count - 1; $k -ge 0; $k--) {   # с конца: так «следующий» подпункт уже на месте
+        $key = Get-SubKey $want[$k]
+        if ($haveKeys -contains $key) { continue }
+        $at = $end
+        if ($k + 1 -lt $want.Count) {
+            $nextKey = Get-SubKey $want[$k + 1]
+            for ($i = $start + 1; $i -lt $end; $i++) {
+                if ($lines[$i] -match '^  - ' -and (Get-SubKey $lines[$i]) -eq $nextKey) { $at = $i; break }
+            }
+        }
+        $new = $want[$k].Split("`n")
+        $lines.InsertRange($at, [string[]]$new)
+        $end += $new.Count
+        $haveKeys += $key
+        $n++
+    }
+    if ($n) { $script:md = $lines -join "`n" }
+    return $n
+}
+
 foreach ($r in $rules) {
     $title = [regex]::Match($r, '\*\*(.+?)\*\*').Groups[1].Value
-    if ($md.Contains("**$title**")) { Write-Host "    уже есть: $title"; continue }
+    if ($md.Contains("**$title**")) {
+        $n = Add-MissingSubItems $title $r
+        if ($n) { $addedRules += "$title (подпунктов: $n)" } else { Write-Host "    уже есть: $title" }
+        continue
+    }
     if (-not $md.EndsWith("`n")) { $md += "`n" }
     $md += $r + "`n"
     $addedRules += $title
