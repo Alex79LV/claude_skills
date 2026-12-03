@@ -36,10 +36,19 @@ const GROUPS: { title: string; names: string[] }[] = [
     title: 'Электроника и прошивки',
     names: ['datasheet-extract', 'schematic-review', 'firmware-review', 'board-bringup', 'stm32-boards'],
   },
+  {
+    title: 'ПЛИС',
+    names: ['fpga-build', 'fpga-testbench', 'verilog-review', 'board-pins', 'logisim'],
+  },
+  {
+    title: 'ПЛК и панели оператора',
+    names: ['ispsoft', 'delta-motion', 'diascreen', 'codesys', 'omron-cxp'],
+  },
   { title: 'Станки и безопасность', names: ['safety-review', 'collision-review', 'hmi-review'] },
   {
+    // Чужие программы и железо без исходников: форматы файлов, модули ПЛК B&R, DOS-ПО, бинарники
     title: 'Разбор старых систем',
-    names: ['legacy-format-re', 'br-module-re', 'omron-cxp', 'dos-emulation'],
+    names: ['legacy-format-re', 'br-module-re', 'dos-emulation', 'reverse-engineer-anything'],
   },
   { title: 'Отладка и тесты', names: ['diagnosing-bugs', 'tdd'] },
   { title: 'Планирование', names: ['grilling', 'domain-modeling'] },
