@@ -25,8 +25,20 @@ if not stepvar:
 head_re = re.compile(r"IF \(" + re.escape(stepvar) + r" = (\d+)\) THEN\s+\(иначе -> (L[0-9a-f]+)\)")
 zero_re = re.compile(r"IF NOT " + re.escape(stepvar) + r" THEN\s+\(иначе -> (L[0-9a-f]+)\)")
 steps, cur, conds = [], None, []
-for ln in lines:
+for li, ln in enumerate(lines):
     m, z = head_re.match(ln), zero_re.match(ln)
+    # Ветка CASE пишет имя шага в первых строках (иногда после короткого IF); проверка номера
+    # шага вне CASE (например, выбор номера для экрана) имени не пишет — её заголовком не считаем.
+    if m or z:
+        named = False
+        for x in lines[li + 1:li + 16]:
+            if head_re.match(x) or zero_re.match(x):
+                break
+            if x.lstrip().split(" ")[0].endswith("Step.Text"):
+                named = True
+                break
+        if not named:
+            m = z = None
     if m or z:  # шаг 0 компилятор проверяет как «NOT шаг»
         cur = {"n": int(m.group(1)) if m else 0, "end": (m or z).group(2 if m else 1),
                "name": "", "trans": [], "acts": []}

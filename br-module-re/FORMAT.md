@@ -73,6 +73,9 @@
 | `call L` с ASCII-текстом+`\0` до L, затем `repnz scas`/`rep movsb` | `строка := 'текст'` (имя шага) |
 | `and $0xff,%eax; push; or; je; mov (%edx),%cl; not %cl; and %cl,%al; pop %ecx; mov %cl,(%edx)` | `EDGEPOS(x)`, память — по адресу в EDX |
 | то же с `not %al; and (%edx),%al` | `EDGENEG(x)` |
+| `je` внутри шаблона фронта ведёт на метку посреди выражения | метка не граница оператора: стек операндов сохраняется (`EDGEPOS(x) = 1`) |
+| `mov a→eax; mov eax,edx; mov b→eax; xchg %eax,%edx; sub %edx,%eax` | `a - b` (обмен регистров перед вычитанием) |
+| `and $0x1,%eax` | маска BOOL, значение не меняет |
 | `push UB; push LB; push i; call CheckBounds; cwtl; shl $k; mov %eax,%edi; … OFF(%ebx,%edi,1)` | элемент массива `a[i]`, элемент 2^k байт |
 | `pusha; push аргументы; call *%ebx; add $4n,%esp; popa` | вызов функции/ФБ с n аргументами |
 | `x.IN := …; x.PT := …; CALL TON_10ms(ADR(x.PT)); … := x.Q` | таймер; у `TON_10ms` PT в единицах 10 мс |

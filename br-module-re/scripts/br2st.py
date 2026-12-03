@@ -65,9 +65,11 @@ def translate(m, ins):
             if a < skip_until:
                 continue
             skip_until = None
-        if a in labels:
+        if a in labels and edge is None:
+            # на границе операторов стек компилятора пуст; метку внутри шаблона фронта
+            # (je внутри EDGEPOS) пропускаем — там стек ещё держит операнды выражения
             out.append(f"L{a:x}:")
-            stack = []  # на границе операторов стек компилятора пуст
+            stack = []
         # --- строковая константа: call через текст+\0, затем развёрнутый strcpy (rep movsb) ---
         if pending_str is not None:
             mm = re.match(r"lea\s+(?:0x([0-9a-f]+))?\(%ebx\),%eax", t)
@@ -113,6 +115,10 @@ def translate(m, ins):
             reg["edx"] = reg["eax"]; continue
         if t == "mov    %edx,%eax":
             reg["eax"] = reg["edx"]; continue
+        if t == "xchg   %eax,%edx":
+            reg["eax"], reg["edx"] = reg["edx"], reg["eax"]; continue
+        if t.startswith("and    $0x1,%eax"):
+            continue  # маска BOOL, значение не меняет
         if t == "mov    %eax,%ebx":
             reg["ebx"] = ("PTR", reg["eax"]); continue
         if (mm := re.match(r"mov\s+(?:0x([0-9a-f]+))?\(%esi\),%ebx", t)):
