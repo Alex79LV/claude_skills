@@ -82,6 +82,16 @@ Claude Code сам подхватывает навыки из `~/.claude/skills`
 | `save-session` | «сохрани сессию»: документы, тесты, коммит, проверенная резервная копия, чистка Temp |
 | `board-bringup` | первая прошивка платы с МК и проверка на железе: документы платы, errata ядра и системы целиком, копия flash, проверка по SWD (у AVR — фьюзы, ISP, проверка по UART), петли перемычками, осторожность с портами настоящих устройств; ветка «плата зависла, отладчик не видит ядро» |
 | `stm32-boards` | справочник по отладочным платам STM32: память и загрузка, светодиоды и перемычки, такты, errata с обходами, команды программатора и gdb (пока STM32H7S78-DK) |
+| `delta-motion` | ПЛК Delta (ISPSoft, DIADesigner-AX), панели DOPSoft, сервоприводы ASDA, частотники MS300, CiA 402, полевые шины |
+| `ispsoft` | проект ПЛК Delta AS в ISPSoft: POU, задачи, FB, код ST, символы CSV, быстрые счётчики, симулятор AS300 |
+| `diascreen` | панель оператора Delta в DIAScreen: карта обмена с ПЛК, кнопки и доступ, аварии, рецепты, симуляция с AS300 |
+| `codesys` | справочно: CoDeSys 2.3 / CODESYS V3 и ОВЕН ПЛК — задачи, RETAIN/PERSISTENT, конфигурация ПЛК, Modbus, безопасные выходы |
+| `verilog-review` | ревью Verilog под Quartus: защёлки, присваивания, ширина, сброс, CDC, выводы платы |
+| `fpga-build` | сборка Quartus из командной строки, разбор отчётов и тайминга (.sdc), прошивка по JTAG |
+| `fpga-testbench` | самопроверяющий тестбенч и запуск в ModelSim ASE 13.1 без окна (PASS/FAIL) |
+| `board-pins` | сверка .qsf с портами верхнего модуля и документацией платы (DE10-Lite, DE1-SoC и др.) |
+| `logisim` | схемы Logisim-evolution (.circ): таблицы истинности, тестовые векторы, экспорт в HDL |
+| `reverse-engineer-anything` | REA: разбор бинарников, дампов прошивок, битстримов, неизвестных протоколов (форк навыка morluto/rea) |
 | `writing-for-agents` | как писать SKILL.md, CLAUDE.md и AGENTS.md |
 | `tutorial-part` | новая часть интерактивного учебника (py-tutorial, c-tutorial): доска WORK.md, источники, уроки, сверка вывода с текстом, проверки, коммит; скрипты вывода примеров, регистрации части и окружения инструментов |
 
@@ -90,3 +100,5 @@ Claude Code сам подхватывает навыки из `~/.claude/skills`
 Репозиторий — GPL-3.0 (файл `LICENSE`). Навыки `diagnosing-bugs`, `domain-modeling`, `grilling`, `retro`, `tdd`,
 `wait-what`, `wizard`, `writing-for-agents` основаны на навыках Matt Pocock и распространяются по лицензии MIT —
 её текст лежит в `LICENSE` внутри каждой из этих папок.
+Навык `reverse-engineer-anything` — доработанная копия навыка из [morluto/rea](https://github.com/morluto/rea)
+(версия 63, лицензия MIT, текст — в `reverse-engineer-anything/LICENSE`).
