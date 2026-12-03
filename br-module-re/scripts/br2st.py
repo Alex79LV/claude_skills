@@ -61,6 +61,11 @@ def translate(m, ins):
         return f"{reg['ebx'][1]}^+{off}"  # разыменование указателя (ACCESS)
 
     for i, (a, t) in enumerate(ins):
+        # Выражение длиннее 2000 символов — признак кода не того компилятора (системные модули
+        # на C): строки растут без предела. Обрезаем, чтобы перевод оставался линейным.
+        for r in ("eax", "edx"):
+            if isinstance(reg[r], str) and len(reg[r]) > 2000:
+                reg[r] = reg[r][:200] + "…"
         if skip_until is not None:
             if a < skip_until:
                 continue
