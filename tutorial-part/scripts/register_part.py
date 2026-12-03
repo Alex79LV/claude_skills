@@ -22,15 +22,20 @@ def main():
     key = f'{{ "title": "{title}'
     assert s.count(key) == 1, f"part title must occur exactly once, found {s.count(key)}: {title}"
     start = s.index(key)
-    end = s.index("},", start) + 2
+    # Часть записана одной строкой «{ "title": …, "lessons": [] }». Конец объекта — первая «}» после
+    # пустого списка уроков; запятую после неё (её нет у последней части раздела) не трогаем.
+    empty = s.find('"lessons": []', start)
+    line_end = s.find("\n", start)
+    assert empty != -1 and (line_end == -1 or empty < line_end), \
+        "the part must be one line with an empty lesson list: " + s[start:line_end]
+    end = s.index("}", empty) + 1
     old = s[start:end]
-    assert '"lessons": []' in old, "the part already has lessons: " + old
     full_title = old.split('"title": "')[1].split('"')[0]
     names = sorted(p.name for p in (ROOT / "content" / folder).glob("*.md"))
     lessons = ",\n".join(f'            "{folder}/{n}"' for n in names)
     new = (f'{{\n          "title": "{full_title}",\n'
            f'          "description": {json.dumps(description, ensure_ascii=False)},\n'
-           f'          "lessons": [\n{lessons}\n          ]\n        }},')
+           f'          "lessons": [\n{lessons}\n          ]\n        }}')
     s = s[:start] + new + s[end:]
     json.loads(s)                                   # файл остаётся корректным JSON
     path.write_text(s, encoding="utf-8", newline="\n")
