@@ -8,9 +8,17 @@
 #   3. Дописывает в %USERPROFILE%\.claude\CLAUDE.md правила из claude-md-rule.md — каждое по отдельности, только те,
 #      которых там ещё нет (правило узнаётся по заголовку **…** в начале пункта). Поэтому повторный запуск на уже
 #      настроенном ПК добавляет новые правила и не дублирует старые. Перед записью сохраняет CLAUDE.md.bak-<дата>.
-# ЧИТАЕТ и ПИШЕТ только файлы в %USERPROFILE%\.claude. Нужен Git for Windows (git и bash).
+#   4. Ставит плагин-панель «Навыки» (skills-panel@local-skills) из _setup\skills-panel через Claude Code CLI.
+#      Плагин читается прямо из этой папки, поэтому обновляется вместе с git pull. Если каталог local-skills
+#      уже указывает на другую папку (старая установка), сначала снимает старую установку. Ключ -NoPanel пропускает шаг.
+# ЧИТАЕТ и ПИШЕТ только файлы в %USERPROFILE%\.claude (шаг 4 — через claude plugin). Нужен Git for Windows (git и bash).
 # Запуск: powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
 #   или до клонирования — скачать этот файл и запустить так же.
+
+param(
+    # Не ставить панель «Навыки» (шаг 4).
+    [switch]$NoPanel
+)
 
 $ErrorActionPreference = 'Stop'
 $Repo     = 'https://github.com/Alex79LV/claude_skills.git'
@@ -104,5 +112,48 @@ if ($addedRules.Count) {
     $addedRules | ForEach-Object { Write-Host "    дописано: $_" }
 }
 
-Write-Step 'Готово. Хуки заработают в новых сессиях Claude Code.'
+# ---------- 4. Панель «Навыки» ----------
+# Ищет claude.exe: в PATH, затем у установщика Claude Code (~\.local\bin), затем самый новый из встроенных
+# в приложение Claude (%LOCALAPPDATA%\Claude-Data\...\claude-code\...). Возвращает путь или $null.
+function Find-ClaudeCli {
+    $cmd = Get-Command claude -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $local = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
+    if (Test-Path $local) { return $local }
+    $root = Join-Path $env:LOCALAPPDATA 'Claude-Data'
+    if (-not (Test-Path $root)) { return $null }
+    $found = Get-ChildItem $root -Recurse -Filter claude.exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\claude-code\\' } |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($found) { return $found.FullName }
+    return $null
+}
+
+$Panel = Join-Path $Skills '_setup\skills-panel'
+if (-not $NoPanel) {
+    Write-Step "Панель «Навыки»: $Panel"
+    $cli = Find-ClaudeCli
+    if (-not $cli) {
+        Write-Host '    Claude Code CLI не найден. Поставьте панель в приложении: + у поля ввода → Plugins →'
+        Write-Host "    Add marketplace → $Panel → Add plugin."
+    } else {
+        # Куда сейчас указывает каталог local-skills. Settings перечитываем: шаг 2 мог его переписать.
+        $old = $null
+        if (Test-Path $Settings) {
+            $now = Get-Content $Settings -Raw -Encoding UTF8 | ConvertFrom-Json
+            $m = $now.PSObject.Properties['extraKnownMarketplaces']
+            if ($m -and $m.Value.PSObject.Properties['local-skills']) { $old = $m.Value.'local-skills'.source.path }
+        }
+        if ($old -and ([IO.Path]::GetFullPath($old).TrimEnd('\') -ne [IO.Path]::GetFullPath($Panel).TrimEnd('\'))) {
+            # Старая установка из другой папки: CLI считает плагин уже установленным и не сменит путь сам.
+            Write-Host "    снимаю прежнюю установку из $old"
+            & $cli plugin uninstall skills-panel@local-skills --scope user | Out-Null
+            & $cli plugin marketplace remove local-skills | Out-Null
+        }
+        & $cli plugin install skills-panel --marketplace $Panel --scope user
+        if ($LASTEXITCODE -ne 0) { Write-Warning "    claude plugin install вернул код $LASTEXITCODE — панель не поставлена" }
+    }
+}
+
+Write-Step 'Готово. Хуки, правила и панель заработают в новых сессиях Claude Code.'
 Write-Host '    Первый push попросит войти в GitHub (окно Git Credential Manager) — права записи есть только у владельца репозитория.'

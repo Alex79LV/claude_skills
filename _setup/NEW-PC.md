@@ -10,8 +10,9 @@
 | Навыки (`~/.claude/skills`) | git-клон https://github.com/Alex79LV/claude_skills; дальше хуки сами делают pull и push |
 | Хуки синхронизации в `~/.claude/settings.json` | `_setup/install.ps1` |
 | Общие правила в `~/.claude/CLAUDE.md` | `_setup/install.ps1` дописывает правила из `_setup/claude-md-rule.md`, которых ещё нет |
+| Панель «Навыки» (плагин `skills-panel@local-skills`) | `_setup/install.ps1` ставит её из `_setup/skills-panel` через Claude Code CLI; обновляется вместе с `git pull` |
 | Факты именно этого ПК (версии Python, пути программ) | не переносятся — проверь на месте (шаг 6) |
-| Память проектов, настройки моделей, плагины, MCP-серверы, установленные программы | не переносятся — только по просьбе пользователя |
+| Память проектов, настройки моделей, другие плагины, MCP-серверы, установленные программы | не переносятся — только по просьбе пользователя |
 
 ## Границы
 
@@ -71,8 +72,12 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup
   и ни один не повторяется дважды. Правила, которые были в файле раньше, на месте.
 - Число папок навыков в `~/.claude/skills` (без `_setup` и скрытых) совпадает с таблицей «Навыки» в `README.md`.
 - `git -C ~/.claude/skills status` — чисто.
+- Панель: `claude plugin list` показывает `skills-panel@local-skills`, `Read from` — `~/.claude/skills/_setup/skills-panel`,
+  статус enabled. Если `install.ps1` написал, что CLI не найден, — поставь панель так, как он подсказал (через приложение),
+  или скажи пользователю. `claude` может не быть в PATH: исполняемый файл приложения лежит в
+  `%LOCALAPPDATA%\Claude-Data\…\claude-code\<версия>\…\claude.exe`.
 
-**Готово, когда** все четыре пункта верны; расхождение — исправь или опиши пользователю.
+**Готово, когда** все пять пунктов верны; расхождение — исправь или опиши пользователю.
 
 ### 5. Проверить отправку на GitHub
 
@@ -122,3 +127,8 @@ git -C "$env:USERPROFILE\.claude\skills" push --dry-run
   `git -C ~/.claude/skills pull --rebase`, разреши конфликт, покажи пользователю итог и только потом `git push`.
 - Новое общее правило: добавляют в `~/.claude/CLAUDE.md` и в `_setup/claude-md-rule.md`; на других ПК после `git pull`
   запускают `install.ps1`. Изменённый текст уже существующего правила `install.ps1` не обновляет — его правят вручную.
+- Панель читает навыки из `~/.claude/skills`. Её переключатель «авто» правит `SKILL.md`, поэтому выключенный на одном ПК
+  автозапуск навыка через хук доходит и до других. Новый навык попадает в группу «Прочие», пока его имя не дописано
+  в `GROUPS` в `_setup/skills-panel/hooks/register.tsx`. Правки панели проверять:
+  `claude plugin validate` и `claude plugin test` на папку `_setup/skills-panel`; изменения подхватываются в новой
+  сессии или по `/reload-plugins`.

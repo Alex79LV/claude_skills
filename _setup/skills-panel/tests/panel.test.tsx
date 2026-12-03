@@ -1,0 +1,98 @@
+// Тесты панели навыков. Файловая система и окружение подставные: хуки ниже
+// отвечают за движок на вызовы $.env.get, $.fs.list/read/write, $.prompt.*.
+import { expect, test } from 'claude-code/testing'
+
+const PANE = {
+  plugin: 'skills-panel',
+  component: 'Pane',
+  requestId: 'skills-panel',
+  props: {
+    title: 'Навыки',
+    isFocused: false,
+    bodyColumns: 50,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+const ROOT = 'C:/Users/u/.claude/skills'
+
+/**
+ * Поднимает подставную папку навыков: files — путь -> текст SKILL.md.
+ * Возвращает объект files, который меняется при каждом $.fs.write мода.
+ */
+function fakeSkills(on: any, files: Record<string, string>) {
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'USERPROFILE' ? 'C:/Users/u' : undefined }))
+  on('fs.list', () => ({
+    value: Object.keys(files).map(path => ({
+      name: path.split('/').at(-2), kind: 'dir', size: 0, mtimeMs: 0, isLink: false,
+    })),
+  }))
+  // Движок отдаёт пути в виде Windows (обратные косые черты): приводим к виду ключей.
+  const norm = (path: string) => path.replace(/\\/g, '/')
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    if (!(norm(e.path) in files)) throw new Error('ENOENT')
+    return { value: files[norm(e.path)] }
+  })
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    files[norm(e.path)] = e.text
+    return { value: undefined }
+  })
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  return files
+}
+
+const auto = '---\r\nname: tdd\r\ndescription: Разработка через тесты. Ещё текст.\r\n---\r\n\r\n# Тело\r\n'
+const manual = '---\nname: retro\ndescription: "Ретроспектива сессии."\ndisable-model-invocation: true\n---\nТело\n'
+
+test('навыки разложены по группам, видны описание и состояние «авто»', async ($, on) => {
+  fakeSkills(on, { [`${ROOT}/tdd/SKILL.md`]: auto, [`${ROOT}/retro/SKILL.md`]: manual })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Отладка и тесты$/ }))?.text).toBe('Отладка и тесты')
+  expect((await ui.find({ type: 'Text', text: /Разработка через тесты\./ }))?.text).toBe('Разработка через тесты.')
+  expect((await ui.find({ type: 'Button', key: 'auto-tdd' }))?.text).toBe('авто: вкл')
+  expect((await ui.find({ type: 'Button', key: 'auto-retro' }))?.text).toBe('авто: выкл')
+  await ui.unmount()
+})
+
+test('переключатель меняет только frontmatter и сохраняет переводы строк', async ($, on) => {
+  const files = fakeSkills(on, { [`${ROOT}/tdd/SKILL.md`]: auto, [`${ROOT}/retro/SKILL.md`]: manual })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  // tdd: вкл -> выкл, строка добавляется в конец frontmatter, \r\n сохраняется.
+  await ui.press({ key: 'auto-tdd' })
+  expect(files[`${ROOT}/tdd/SKILL.md`]).toBe(
+    '---\r\nname: tdd\r\ndescription: Разработка через тесты. Ещё текст.\r\ndisable-model-invocation: true\r\n---\r\n\r\n# Тело\r\n')
+
+  // retro: выкл -> вкл, строка убирается, тело не трогается.
+  await ui.press({ key: 'auto-retro' })
+  expect(files[`${ROOT}/retro/SKILL.md`]).toBe('---\nname: retro\ndescription: "Ретроспектива сессии."\n---\nТело\n')
+
+  // Двойное переключение возвращает исходный файл байт в байт.
+  await ui.press({ key: 'auto-tdd' })
+  expect(files[`${ROOT}/tdd/SKILL.md`]).toBe(auto)
+  await ui.unmount()
+})
+
+test('кнопка с именем вставляет команду в пустое поле ввода', async ($, on) => {
+  fakeSkills(on, { [`${ROOT}/tdd/SKILL.md`]: auto })
+  const filled: { text: string; mode?: string }[] = []
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  on('prompt.fill', (_: unknown, e: { text: string; mode?: string }) => {
+    filled.push({ text: e.text, mode: e.mode })
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'run-tdd' })
+  expect(filled[0]?.text).toBe('/tdd ')
+  expect((await ui.find({ type: 'Text', text: /Вставлено/ }))?.text).toBe('Вставлено: /tdd')
+  await ui.unmount()
+})

@@ -1,3 +1,6 @@
 # Python bytecode cache: contains local absolute paths, never publish
 __pycache__/
 *.pyc
+
+# Типы, которые Claude Code кладёт при загрузке панели
+_setup/skills-panel/.claude-plugin/types/

@@ -1,0 +1,220 @@
+// Мод «Навыки»: панель справа от чата со списком личных навыков из ~/.claude/skills.
+//
+// Что делает:
+//  - кнопка с именем навыка вставляет «/<имя> » в поле ввода (ничего не отправляет);
+//  - кнопка «авто: вкл/выкл» переключает, может ли агент запускать навык сам.
+//    Выключение дописывает в frontmatter SKILL.md строку
+//    «disable-model-invocation: true», включение — удаляет её. Других правок файла нет.
+//  - панель открывается при старте сессии; закрытую снова открывает команда
+//    /skills-panel (имена команд — только латиница, цифры, _ и -).
+//
+// Файлы: только ЧИТАЕТ ~/.claude/skills/<навык>/SKILL.md, а ПИШЕТ только по нажатию
+// переключателя и только в frontmatter того навыка, чей переключатель нажат.
+// Папка ~/.claude/skills — git-копия репозитория навыков, и хук Stop отправляет изменения
+// на GitHub: поэтому переключение «авто» через минуту доходит и до других компьютеров.
+// Папки без SKILL.md (например, _setup, где лежит сама панель) в список не попадают.
+
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { SkillInfo } from '../types'
+
+const PANE = 'skills-panel'
+const TITLE = 'Навыки'
+
+// Тег формы хранимого списка: сменить, если поменяются поля SkillInfo,
+// чтобы после перезагрузки мода не читать список старого вида.
+const skills = atom({ plugin: 'skills-panel', key: 'skills' } as const, [], {
+  shape: 'skills-1',
+})
+const status = atom({ plugin: 'skills-panel', key: 'status' } as const, '')
+
+// Группы панели в порядке показа. Навык, которого здесь нет, попадает в «Прочие»:
+// добавили навык в репозиторий — допишите его имя в подходящую группу.
+const GROUPS: { title: string; names: string[] }[] = [
+  {
+    title: 'Электроника и прошивки',
+    names: ['datasheet-extract', 'schematic-review', 'firmware-review', 'board-bringup', 'stm32-boards'],
+  },
+  { title: 'Станки и безопасность', names: ['safety-review', 'collision-review', 'hmi-review'] },
+  {
+    title: 'Разбор старых систем',
+    names: ['legacy-format-re', 'br-module-re', 'omron-cxp', 'dos-emulation'],
+  },
+  { title: 'Отладка и тесты', names: ['diagnosing-bugs', 'tdd'] },
+  { title: 'Планирование', names: ['grilling', 'domain-modeling'] },
+  {
+    title: 'Сессия и документы',
+    names: ['save-session', 'retro', 'wait-what', 'wizard', 'writing-for-agents', 'tutorial-part'],
+  },
+]
+const OTHER = 'Прочие'
+
+// Строка, которой навык делается «только ручным».
+const DISABLE_LINE = 'disable-model-invocation: true'
+
+/** Папка с навыками пользователя. USERPROFILE — на Windows, HOME — запасной вариант. */
+async function skillsDir($: EngineInterface): Promise<string> {
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
+  return `${home.replace(/[\\/]+$/, '')}/.claude/skills`
+}
+
+/**
+ * Делит текст SKILL.md на frontmatter (между первыми двумя строками «---») и остаток.
+ * Возвращает undefined, если frontmatter нет — такой файл панель не трогает.
+ * Перевод строки (\n или \r\n) берётся из самого файла и сохраняется при записи.
+ */
+function splitFrontmatter(text: string): { eol: string; head: string[]; rest: string } | undefined {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(eol)
+  if (lines[0]?.trim() !== '---') return undefined
+  const end = lines.findIndex((line, i) => i > 0 && line.trim() === '---')
+  if (end < 0) return undefined
+  return { eol, head: lines.slice(1, end), rest: lines.slice(end).join(eol) }
+}
+
+/** Первая фраза описания навыка, без кавычек YAML, не длиннее 90 символов. */
+function summaryOf(head: string[]): string {
+  const line = head.find(l => l.startsWith('description:')) ?? ''
+  const value = line.slice('description:'.length).trim().replace(/^["']|["']$/g, '')
+  const first = value.split(/(?<=[.!?])\s/)[0] ?? value
+  return first.length > 90 ? `${first.slice(0, 89)}…` : first
+}
+
+/** Признак ручного навыка: в frontmatter есть disable-model-invocation: true. */
+function isManual(head: string[]): boolean {
+  return head.some(l => /^disable-model-invocation:\s*true\s*$/.test(l.trim()))
+}
+
+/**
+ * ЧИТАЕТ все ~/.claude/skills/<навык>/SKILL.md и записывает список в состояние панели.
+ * Папки без SKILL.md или без frontmatter пропускаются. Ошибки чтения одного
+ * файла не мешают остальным. Если не читается сама папка навыков, текст ошибки
+ * и путь пишутся в строку состояния панели, чтобы причину было видно.
+ */
+async function loadSkills($: EngineInterface): Promise<void> {
+  const dir = await skillsDir($)
+  let entries: Awaited<ReturnType<EngineInterface['fs']['list']>> = []
+  try {
+    entries = await $.fs.list(dir)
+  } catch (err) {
+    await update($, status, () => `Не читается ${dir}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  const found: SkillInfo[] = []
+  for (const entry of entries) {
+    // fs.list помечает папку как 'dir' (а не 'directory').
+    if (entry.kind !== 'dir') continue
+    const text: string | undefined = await $.fs.read(`${dir}/${entry.name}/SKILL.md`).catch(() => undefined)
+    const parts = text === undefined ? undefined : splitFrontmatter(text)
+    if (!parts) continue
+    found.push({ name: entry.name, summary: summaryOf(parts.head), isAuto: !isManual(parts.head) })
+  }
+  // Порядок: как в GROUPS, затем остальные по алфавиту.
+  const order = GROUPS.flatMap(g => g.names)
+  const rank = (n: string) => (order.includes(n) ? order.indexOf(n) : order.length)
+  found.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+  await update($, skills, () => found)
+}
+
+/**
+ * ПИШЕТ frontmatter одного SKILL.md: делает навык автоматическим (убирает строку
+ * disable-model-invocation) или ручным (добавляет её в конец frontmatter).
+ * Перед записью файл перечитывается, чтобы не затереть правки, сделанные после
+ * загрузки списка. Тело навыка не меняется.
+ */
+async function setAuto($: EngineInterface, name: string, isAuto: boolean): Promise<void> {
+  const path = `${await skillsDir($)}/${name}/SKILL.md`
+  const text: string = await $.fs.read(path)
+  const parts = splitFrontmatter(text)
+  if (!parts) throw new Error(`в ${name}/SKILL.md нет frontmatter`)
+  const head = parts.head.filter(l => !/^disable-model-invocation:/.test(l.trim()))
+  if (!isAuto) head.push(DISABLE_LINE)
+  const next = ['---', ...head].join(parts.eol) + parts.eol + parts.rest
+  if (next !== text) await $.fs.write(path, next)
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({ name: 'skills-panel', description: 'Открыть панель навыков' })
+    await loadSkills($)
+    // Не ждём: открытие панели не должно задерживать старт сессии.
+    void $.ui.open({ id: PANE, title: TITLE })
+    return next(e)
+  })
+
+  // Команда открывает панель и перечитывает список навыков с диска.
+  on('command.run', { command: 'skills-panel' }, async $ => {
+    await loadSkills($)
+    await $.ui.open({ id: PANE, title: TITLE })
+    return { text: 'Панель навыков открыта.' }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const list = await read($, skills)
+    const note = await read($, status)
+
+    // Нажатие на имя: вставить команду в поле ввода, заменив черновик только если он пуст.
+    const insert = async (name: string) => {
+      const box = await $.prompt.read()
+      const text = `/${name} `
+      const done = box.text.trim() === ''
+        ? await $.prompt.fill({ text })
+        : await $.prompt.fill({ text: `${text}`, mode: 'insert' })
+      await update($, status, () => (done.isFilled ? `Вставлено: /${name}` : 'Поле ввода сейчас недоступно'))
+    }
+
+    // Нажатие на переключатель: записать файл, затем перечитать список с диска.
+    const toggle = async (skill: SkillInfo) => {
+      try {
+        await setAuto($, skill.name, !skill.isAuto)
+        await loadSkills($)
+        await update($, status, () =>
+          `${skill.name}: ${skill.isAuto ? 'только вручную' : 'агент может запускать сам'}`)
+      } catch (err) {
+        await update($, status, () => `Ошибка: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    const refresh = async () => {
+      await loadSkills($)
+      await update($, status, () => 'Список обновлён')
+    }
+
+    // Раскладка по группам; пустые группы не показываются.
+    const known = new Set(GROUPS.flatMap(g => g.names))
+    const sections = [
+      ...GROUPS.map(g => ({ title: g.title, items: list.filter(s => g.names.includes(s.name)) })),
+      { title: OTHER, items: list.filter(s => !known.has(s.name)) },
+    ].filter(s => s.items.length > 0)
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        {list.length === 0 && <Text dimColor>Навыков в ~/.claude/skills не найдено.</Text>}
+        {sections.map(section => (
+          <Box key={`group-${section.title}`} flexDirection="column">
+            <Text bold>{section.title}</Text>
+            {section.items.map(skill => (
+              <Box key={`row-${skill.name}`} flexDirection="column">
+                <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+                  <Button key={`run-${skill.name}`} label={skill.name} onPress={() => insert(skill.name)} />
+                  <Button
+                    key={`auto-${skill.name}`}
+                    label={skill.isAuto ? 'авто: вкл' : 'авто: выкл'}
+                    dimColor={!skill.isAuto}
+                    onPress={() => toggle(skill)}
+                  />
+                </Box>
+                <Text dimColor>{skill.summary}</Text>
+              </Box>
+            ))}
+          </Box>
+        ))}
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+          <Text dimColor>{note || 'Имя — вставить команду; «авто» — запуск агентом'}</Text>
+          <Button key="refresh" label="Обновить" dimColor onPress={refresh} />
+        </Box>
+      </Box>
+    )
+  })
+}

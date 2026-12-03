@@ -14,10 +14,11 @@ my set of skills for claude
 ```
 
 Инструкция [`_setup/NEW-PC.md`](_setup/NEW-PC.md) проверит git, сохранит то, что уже есть в `~/.claude`, поставит навыки,
-хуки и общие правила, проверит результат и допишет факты именно этого ПК. Вход в GitHub делаете вы.
+хуки, общие правила и панель «Навыки», проверит результат и допишет факты именно этого ПК. Вход в GitHub делаете вы.
 
 Вручную: нужен [Git for Windows](https://git-scm.com). Одна команда в PowerShell клонирует навыки в
-`%USERPROFILE%\.claude\skills`, включает синхронизацию с GitHub и дописывает общие правила в `%USERPROFILE%\.claude\CLAUDE.md`:
+`%USERPROFILE%\.claude\skills`, включает синхронизацию с GitHub, дописывает общие правила в `%USERPROFILE%\.claude\CLAUDE.md`
+и ставит панель «Навыки»:
 
 ```powershell
 git clone https://github.com/Alex79LV/claude_skills.git "$env:USERPROFILE\.claude\skills"; powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
@@ -36,7 +37,8 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup
 
 | Файл | Что делает |
 |---|---|
-| `install.ps1` | клон (если его нет), три хука в `settings.json`, недостающие правила в `CLAUDE.md` (обоим файлам — резервная копия) |
+| `install.ps1` | клон (если его нет), три хука в `settings.json`, недостающие правила в `CLAUDE.md` (обоим файлам — резервная копия), панель «Навыки» (`-NoPanel` — без неё) |
+| `skills-panel/` | панель «Навыки» справа от чата: навыки по группам, кнопка вставляет `/имя`, переключатель «авто» — запускает ли агент навык сам. Плагин `skills-panel@local-skills`, команда `/skills-panel` |
 | `skills-sync.sh` | вызывается хуками Stop и SessionEnd: проверяет изменения на токены и пароли, коммитит, делает push |
 | `claude-md-rule.md` | общие правила для `CLAUDE.md`: комментарии на русском, сохранение сессии, подвохи оболочки, оформление интерфейсов, навыки на GitHub, предлагать новые навыки, одинаковые правила на всех ПК |
 | `NEW-PC.md` | инструкция для Claude Code на новом компьютере: установка, проверка, факты этого ПК, отчёт |
