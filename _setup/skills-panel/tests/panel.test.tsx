@@ -60,6 +60,26 @@ test('навыки разложены по группам, видны описа
   await ui.unmount()
 })
 
+test('плитки: длинное описание обрезается, на узкой панели плитки остаются на месте', async ($, on) => {
+  // Описание длиннее двух строк плитки: на плитке оно должно кончаться многоточием.
+  const long = `---\nname: grilling\ndescription: ${'Очень длинное описание навыка без точки '.repeat(4)}\n---\n`
+  fakeSkills(on, { [`${ROOT}/grilling/SKILL.md`]: long, [`${ROOT}/tdd/SKILL.md`]: auto })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  // Ширина 50: две плитки по 24 ячейки, на описание (24 − 4) × 2 = 40 символов.
+  const wide = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const text = (await wide.find({ type: 'Text', text: /^Очень длинное/ }))?.text ?? ''
+  expect(text.length).toBe(40)
+  expect(text.endsWith('…')).toBe(true)
+  await wide.unmount()
+
+  // Ширина 20 — уже наименьшей плитки: одна плитка в ряд, кнопки на месте.
+  const narrow = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 20 } })
+  expect((await narrow.find({ type: 'Button', key: 'run-tdd' }))?.text).toBe('tdd')
+  expect((await narrow.find({ type: 'Button', key: 'auto-grilling' }))?.text).toBe('авто: вкл')
+  await narrow.unmount()
+})
+
 test('переключатель меняет только frontmatter и сохраняет переводы строк', async ($, on) => {
   const files = fakeSkills(on, { [`${ROOT}/tdd/SKILL.md`]: auto, [`${ROOT}/retro/SKILL.md`]: manual })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

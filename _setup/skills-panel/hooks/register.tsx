@@ -1,5 +1,8 @@
 // Мод «Навыки»: панель справа от чата со списком личных навыков из ~/.claude/skills.
 //
+// Вид: навыки по группам, каждый навык — плитка со скруглённой рамкой (имя, описание,
+// переключатель); число плиток в ряду подбирается по ширине панели.
+//
 // Что делает:
 //  - кнопка с именем навыка вставляет «/<имя> » в поле ввода (ничего не отправляет);
 //  - кнопка «авто: вкл/выкл» переключает, может ли агент запускать навык сам.
@@ -61,6 +64,15 @@ const OTHER = 'Прочие'
 
 // Строка, которой навык делается «только ручным».
 const DISABLE_LINE = 'disable-model-invocation: true'
+
+// Плитки: наименьшая ширина плитки и зазор между плитками ряда, в символьных ячейках.
+const TILE_MIN = 24
+const TILE_GAP = 1
+
+/** Обрезает текст до limit символов, ставя «…» на месте отрезанного. */
+function shorten(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
+}
 
 /** Папка с навыками пользователя. USERPROFILE — на Windows, HOME — запасной вариант. */
 async function skillsDir($: EngineInterface): Promise<string> {
@@ -197,16 +209,35 @@ export const register: Register = on => {
       { title: OTHER, items: list.filter(s => !known.has(s.name)) },
     ].filter(s => s.items.length > 0)
 
+    // Плитки: сколько помещается в ряд при ширине не меньше TILE_MIN ячеек и зазоре TILE_GAP.
+    // Ширину плитки растягиваем так, чтобы ряд занимал всю ширину панели без остатка.
+    const cols = Math.max(TILE_MIN, e.props.bodyColumns)
+    const perRow = Math.max(1, Math.floor((cols + TILE_GAP) / (TILE_MIN + TILE_GAP)))
+    const tileWidth = Math.floor((cols - TILE_GAP * (perRow - 1)) / perRow)
+    // Описание на плитке — не больше двух строк её ширины (рамка и поля занимают 4 ячейки).
+    const summaryLimit = Math.max(20, (tileWidth - 4) * 2)
+
     return (
       <Box flexDirection="column" gap={1}>
         {list.length === 0 && <Text dimColor>Навыков в ~/.claude/skills не найдено.</Text>}
         {sections.map(section => (
           <Box key={`group-${section.title}`} flexDirection="column">
             <Text bold>{section.title}</Text>
-            {section.items.map(skill => (
-              <Box key={`row-${skill.name}`} flexDirection="column">
-                <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Box flexDirection="row" flexWrap="wrap" columnGap={TILE_GAP} rowGap={0}>
+              {section.items.map(skill => (
+                // Плитка навыка. Зелёная рамка — агент запускает навык сам, приглушённая — только вручную.
+                // alignItems по умолчанию stretch, поэтому плитки одного ряда одной высоты.
+                <Box
+                  key={`tile-${skill.name}`}
+                  flexDirection="column"
+                  justifyContent="space-between"
+                  width={tileWidth}
+                  borderStyle="round"
+                  borderColor={skill.isAuto ? 'success' : 'subtle'}
+                  paddingX={1}
+                >
                   <Button key={`run-${skill.name}`} label={skill.name} onPress={() => insert(skill.name)} />
+                  <Text dimColor>{shorten(skill.summary, summaryLimit)}</Text>
                   <Button
                     key={`auto-${skill.name}`}
                     label={skill.isAuto ? 'авто: вкл' : 'авто: выкл'}
@@ -214,9 +245,8 @@ export const register: Register = on => {
                     onPress={() => toggle(skill)}
                   />
                 </Box>
-                <Text dimColor>{skill.summary}</Text>
-              </Box>
-            ))}
+              ))}
+            </Box>
           </Box>
         ))}
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
