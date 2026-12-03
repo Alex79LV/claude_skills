@@ -5,7 +5,9 @@
 #   2. Добавляет в %USERPROFILE%\.claude\settings.json три хука: SessionStart (git pull), Stop и SessionEnd
 #      (_setup\skills-sync.sh: проверка на секреты, коммит, push). Уже добавленные хуки повторно не вставляет.
 #      Перед записью сохраняет копию settings.json.bak-<дата>.
-#   3. Дописывает правило из claude-md-rule.md в %USERPROFILE%\.claude\CLAUDE.md, если его там ещё нет.
+#   3. Дописывает в %USERPROFILE%\.claude\CLAUDE.md правила из claude-md-rule.md — каждое по отдельности, только те,
+#      которых там ещё нет (правило узнаётся по заголовку **…** в начале пункта). Поэтому повторный запуск на уже
+#      настроенном ПК добавляет новые правила и не дублирует старые. Перед записью сохраняет CLAUDE.md.bak-<дата>.
 # ЧИТАЕТ и ПИШЕТ только файлы в %USERPROFILE%\.claude. Нужен Git for Windows (git и bash).
 # Запуск: powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
 #   или до клонирования — скачать этот файл и запустить так же.
@@ -77,16 +79,29 @@ if ($added.Count) {
     Write-Host '    все три хука уже на месте'
 }
 
-# ---------- 3. Правило в CLAUDE.md ----------
-Write-Step "Правило: $ClaudeMd"
-$rule = [IO.File]::ReadAllText((Join-Path $Skills '_setup\claude-md-rule.md'), $Utf8)
+# ---------- 3. Правила в CLAUDE.md ----------
+# claude-md-rule.md — список пунктов «- **Заголовок** …» со строками продолжения. Пункт = строка с «- **» и все строки
+# до следующей такой. Пункт дописывается, если его заголовка (текста между первыми ** **) ещё нет в CLAUDE.md.
+Write-Step "Правила: $ClaudeMd"
+$ruleText = [IO.File]::ReadAllText((Join-Path $Skills '_setup\claude-md-rule.md'), $Utf8) -replace "`r`n", "`n"
+$rules = @()
+foreach ($line in $ruleText.Split("`n")) {
+    if ($line -match '^- \*\*') { $rules += $line }
+    elseif ($rules.Count -and $line.Trim()) { $rules[-1] += "`n" + $line }
+}
 $md = if (Test-Path $ClaudeMd) { [IO.File]::ReadAllText($ClaudeMd, $Utf8) } else { "# Общие правила для всех проектов`n" }
-if ($md -match [regex]::Escape('**Навыки хранятся на GitHub**')) {
-    Write-Host '    правило уже есть'
-} else {
+$addedRules = @()
+foreach ($r in $rules) {
+    $title = [regex]::Match($r, '\*\*(.+?)\*\*').Groups[1].Value
+    if ($md.Contains("**$title**")) { Write-Host "    уже есть: $title"; continue }
     if (-not $md.EndsWith("`n")) { $md += "`n" }
-    [IO.File]::WriteAllText($ClaudeMd, $md + $rule, $Utf8)
-    Write-Host '    правило дописано'
+    $md += $r + "`n"
+    $addedRules += $title
+}
+if ($addedRules.Count) {
+    if (Test-Path $ClaudeMd) { Copy-Item $ClaudeMd "$ClaudeMd.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
+    [IO.File]::WriteAllText($ClaudeMd, $md, $Utf8)
+    $addedRules | ForEach-Object { Write-Host "    дописано: $_" }
 }
 
 Write-Step 'Готово. Хуки заработают в новых сессиях Claude Code.'

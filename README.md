@@ -14,15 +14,22 @@ my set of skills for claude
 git clone https://github.com/Alex79LV/claude_skills.git "$env:USERPROFILE\.claude\skills"; powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
 ```
 
-Повторный запуск ничего не дублирует. Чтобы только пользоваться навыками без синхронизации, хватит `git clone`.
+Повторный запуск ничего не дублирует и дописывает правила, появившиеся в `claude-md-rule.md` после прошлой установки.
+Поэтому на уже настроенном компьютере после `git pull` достаточно запустить только `install.ps1`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
+```
+
+Чтобы только пользоваться навыками без синхронизации, хватит `git clone`.
 
 ### Синхронизация (папка `_setup`)
 
 | Файл | Что делает |
 |---|---|
-| `install.ps1` | клон (если его нет), три хука в `settings.json` (с резервной копией), правило в `CLAUDE.md` |
+| `install.ps1` | клон (если его нет), три хука в `settings.json`, недостающие правила в `CLAUDE.md` (обоим файлам — резервная копия) |
 | `skills-sync.sh` | вызывается хуками Stop и SessionEnd: проверяет изменения на токены и пароли, коммитит, делает push |
-| `claude-md-rule.md` | текст правила для `CLAUDE.md` |
+| `claude-md-rule.md` | общие правила для `CLAUDE.md`: навыки на GitHub, предлагать новые навыки и дополнения |
 
 При старте сессии хук SessionStart делает `git pull`. После каждого ответа и при закрытии сессии новые и изменённые навыки
 сами уходят на GitHub. Отправлять может только владелец репозитория. У остальных push не пройдёт, и хук об этом сообщит.
