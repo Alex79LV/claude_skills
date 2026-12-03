@@ -7,8 +7,17 @@ my set of skills for claude
 
 ## Установка на новом компьютере
 
-Нужен [Git for Windows](https://git-scm.com). Одна команда в PowerShell клонирует навыки в `%USERPROFILE%\.claude\skills`,
-включает синхронизацию с GitHub и дописывает правило в `%USERPROFILE%\.claude\CLAUDE.md`:
+Проще всего поручить это Claude Code на новом компьютере. Откройте там сессию и напишите:
+
+```text
+Прочитай https://raw.githubusercontent.com/Alex79LV/claude_skills/main/_setup/NEW-PC.md и выполни по шагам.
+```
+
+Инструкция [`_setup/NEW-PC.md`](_setup/NEW-PC.md) проверит git, сохранит то, что уже есть в `~/.claude`, поставит навыки,
+хуки и общие правила, проверит результат и допишет факты именно этого ПК. Вход в GitHub делаете вы.
+
+Вручную: нужен [Git for Windows](https://git-scm.com). Одна команда в PowerShell клонирует навыки в
+`%USERPROFILE%\.claude\skills`, включает синхронизацию с GitHub и дописывает общие правила в `%USERPROFILE%\.claude\CLAUDE.md`:
 
 ```powershell
 git clone https://github.com/Alex79LV/claude_skills.git "$env:USERPROFILE\.claude\skills"; powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup\install.ps1"
@@ -29,7 +38,8 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup
 |---|---|
 | `install.ps1` | клон (если его нет), три хука в `settings.json`, недостающие правила в `CLAUDE.md` (обоим файлам — резервная копия) |
 | `skills-sync.sh` | вызывается хуками Stop и SessionEnd: проверяет изменения на токены и пароли, коммитит, делает push |
-| `claude-md-rule.md` | общие правила для `CLAUDE.md`: навыки на GitHub, предлагать новые навыки и дополнения |
+| `claude-md-rule.md` | общие правила для `CLAUDE.md`: комментарии на русском, сохранение сессии, подвохи оболочки, оформление интерфейсов, навыки на GitHub, предлагать новые навыки, одинаковые правила на всех ПК |
+| `NEW-PC.md` | инструкция для Claude Code на новом компьютере: установка, проверка, факты этого ПК, отчёт |
 
 При старте сессии хук SessionStart делает `git pull`. После каждого ответа и при закрытии сессии новые и изменённые навыки
 сами уходят на GitHub. Отправлять может только владелец репозитория. У остальных push не пройдёт, и хук об этом сообщит.
