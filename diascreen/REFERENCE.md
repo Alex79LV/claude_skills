@@ -4,6 +4,9 @@
 страница файла PDF, печатный номер ≈ PDF − 21). На компьютере установлен DIAScreen 1.8; установщик для
 DOP-100 Gen2 — `D:\Delta\DIAScreen-Panel-DOP-100-Gen2-1.0138.3.exe` (ставит пользователь). Поиск по
 руководству — индекс `automation.db` (`ask_qwen.py --lib`).
+Рядом в `docs\hmi`: руководство DOPSoft (старые проекты `.dpa`; правила — `delta-motion`, RULES.md,
+раздел 8) и `Delta_IA-HMI_DOP-300_DIAWeb-Designer_UM_EN_20261119.pdf` — DIAWeb Designer, редактор
+веб-страниц и мобильных экранов для облака DIACloud (IIoT), а не экранов самой панели.
 
 ## Связь [DIA UM, с. 172–181]
 
