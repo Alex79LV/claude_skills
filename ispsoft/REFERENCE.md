@@ -1,11 +1,13 @@
 # Справка: ISPSoft и ПЛК Delta AS
 
 Ссылки — страницы файла PDF (не печатные номера) в `C:\projects\_projects_claude\delta\docs` (подпапки plc-as, ispsoft, servo, vfd, hmi, software, dvp, standards):
-`[ISPSoft UM]` — `DELTA_IA-PLC_ISPSoft_UM_EN.pdf`; `[AS PM]` — `AS Series Programming Manual.pdf`;
+`[ISPSoft UM]` — `DELTA_IA-PLC_ISPSoft_UM_EN.pdf`; `[AS PM]` — `DELTA_IA-PLC_AS_PM_EN_20261112.pdf`
+(редакция 12.11.2026, 1609 с.; есть AS300EC, AS3C, ETHCONF);
 `[AS300 PM]` — `(04) AS300 Programming Manual.pdf`; `[AS300 OM]` — `(05) AS300 Operation Manual.pdf`;
 `[AS300 HW]` — `(06) AS300 Hardware Manual.pdf`; `[DIADesigner UM]` —
 `DELTA_IA-OSW_DIADesigner-V1.14.0_UM_ENG_20260630.pdf`. Ещё в папке: AS300 Module Manual, Quick Start,
-HWCONFIG4, AS Hardware and Operation Manual, справка ISPSoft `.chm`.
+HWCONFIG4, `[AS HOM]` — `DELTA_IA-PLC_AS_HOM_EN_20261112.pdf` (железо и работа AS, 728 с., с главой EtherCAT
+AS-FECAT), справка ISPSoft `.chm`.
 Справки `.chm` переведены в текст `<имя>.chm.txt` в `docs\ispsoft` (разделы через `\f`, у каждого строка
 `=== путь в оглавлении [файл.htm]`; ищутся через `automation.db`). Ссылка — по имени раздела:
 `[AS Instr: DCNT]` — `ISP_InstructionAS_Eng.chm.txt` (все инструкции AS); `[AS DFB: DFB_TON]` —
@@ -44,7 +46,7 @@ HWCONFIG4, AS Hardware and Operation Manual, справка ISPSoft `.chm`.
   направление HC204… — `SM304…` [AS300 PM, с. 30] (номер флага = номер HC + 100; у HC202, HC206 —
   `SM302`, `SM306` только чтение) [AS Instr: DCNT].
 
-## Быстрые счётчики (энкодеры) [AS PM, с. 606–611]
+## Быстрые счётчики (энкодеры) [AS PM, с. 625–630]
 
 Счёт — инструкцией `DCNT HCxxx, уставка`, она должна выполняться каждый скан (обновляет значение);
 номера быстрых счётчиков не повторять. Сброс — `RST HCxxx` (в LD) или вход R.
@@ -78,8 +80,8 @@ HWCONFIG4, AS Hardware and Operation Manual, справка ISPSoft `.chm`.
 
 ## Таймеры
 
-`TMR T, уставка` — 16 бит, шаг 100 мс (до 3276,7 с) [AS PM, с. 600]; `TMRH T, уставка` — шаг 1 мс
-(до 32,767 с) [AS PM, с. 601]. Таймер считает, пока условие ВКЛ; после выключения значение нужно
+`TMR T, уставка` — 16 бит, шаг 100 мс (до 3276,7 с) [AS PM, с. 619]; `TMRH T, уставка` — шаг 1 мс
+(до 32,767 с) [AS PM, с. 620]. Таймер считает, пока условие ВКЛ; после выключения значение нужно
 сбросить. В ST (`RST` там нет) — присваиванием [ISPSoft UM, с. 664]:
 ```
 IF M0 THEN TMR(T0, 50); ELSE T0 := FALSE; END_IF;   (* T0 := FALSE — сброс бита и значения *)
@@ -117,10 +119,10 @@ IF M0 THEN TMR(T0, 50); ELSE T0 := FALSE; END_IF;   (* T0 := FALSE — сбро�
   (H2100…H2104). `ASDRW` (1815) — сервопривод ASDA (A2/B2).
 - **На одном порту одновременно выполняется только одна инструкция связи** — опрашивать по очереди
   (шаговый автомат), включать следующую после завершения предыдущей, иначе данные перемешаются.
-- Флаги COM1 [AS PM, с. 39, 42]: `SM96` — передать (запуск), `SM98` — ждёт ответа, `SM100` — приём
+- Флаги COM1 [AS PM, с. 41, 44]: `SM96` — передать (запуск), `SM98` — ждёт ответа, `SM100` — приём
   завершён, `SM102` — ошибка формата ответа, `SM104` — тайм-аут; флаг тайм-аута сбрасывает программа.
   `SR209` — формат порта (пример: 16#0025 = ASCII 9600 8E1), `SR210` — тайм-аут, мс (100…32767; 0 → 200 мс)
-  [AS PM, с. 115, 158]; `SM209` — применить смену протокола, `SM210` ВКЛ — RTU, ВЫКЛ — ASCII.
+  [AS PM, с. 127, 175]; `SM209` — применить смену протокола, `SM210` ВКЛ — RTU, ВЫКЛ — ASCII.
 - `EIPRW` (2208) — чтение и запись по EtherNet/IP: запуск **по фронту**; состояние 0 не запущен,
   1 выполняется, 2 готово, 3 ошибка, 4 ошибка параметра (коды 16#6301…16#6306 — в разделе справки).
 
