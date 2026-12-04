@@ -12,6 +12,10 @@
 - Задача без ввода — тест без строки `stdin:`; многострочный ввод — `\n` внутри одной строки `stdin:`.
 - Пример с ошибкой — `error="ИмяОшибки"`; фрагмент — `norun`; PyTorch и torchvision — `local`, задачи `local: yes`.
 - Пример с `input()` получает осмысленный `stdin` (пустой даёт `EOFError`).
+- Олимпиадный ввод — `sys.stdin.read().split()`: у `sys.stdin` учебника нет `.buffer` (ввод — текстовый поток).
+- Сортировка по сходству или вероятности с возможными ничьими — по ключу `(-round(x, 6), имя)`: порядок `argsort` при равных числах в Pyodide и CPython разный.
+- Файлы данных — в `web/data` (любой тип; программа получает файл, если упоминает его имя), строка с автором и лицензией — в `web/data/README.md`.
+- Новая часть, которой ещё нет в плане `course.json`, — `register_part.py … --track <id раздела>`: сначала добавит пустую часть в конец раздела.
 
 ## Команды
 
@@ -19,7 +23,18 @@
 - Заполнение: `python build.py --fill --only part04`.
 - Сверка с текстом: `python ~/.claude/skills/tutorial-part/scripts/show_examples.py part04` — вывод всех примеров части.
 - Полная проверка: `python build.py --check`.
-- Сервер `py-tutorial` (порт 8770); `/tests/index.html` (или `?only=…`). Итог ждать порциями по 40 с: `window.TEST_DONE` и текст `#summary`.
+- Сервер `py-tutorial` (порт 8770); `/tests/index.html` (или `?only=…`; `?only=ai-rnn` берёт и `ai-rnn-bptt` — совпадение по началу id). Итог ждать порциями по 40 с: `window.TEST_DONE` и текст `#summary`. Несколько уроков сразу — скрытые рамки на странице сайта (`javascript_tool`):
+
+```js
+window.__R = {};
+for (const id of ['id-1', 'id-2']) {
+  const f = document.createElement('iframe'); f.style.display = 'none';
+  f.src = '/tests/index.html?only=' + id; document.body.appendChild(f); window.__R[id] = f;
+}
+// через 40 с:
+Object.entries(window.__R).map(([id, f]) => id + ': ' + (f.contentWindow.TEST_DONE ? 'done ' : 'running ') +
+  f.contentWindow.document.querySelector('#summary').textContent.trim().slice(0, 45)).join('\n')
+```
 
 ## Карты
 

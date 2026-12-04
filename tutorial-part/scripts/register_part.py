@@ -2,10 +2,15 @@
 
 Запуск из корня py-tutorial (корень берётся из текущей папки):
     python ~/.claude/skills/tutorial-part/scripts/register_part.py "Часть 4. Строки" part04 "Описание части."
+    python ~/.claude/skills/tutorial-part/scripts/register_part.py "Часть 17. …" ai17 "Описание." --track ai
 
 Уроки берутся из content/<папка>/*.md по алфавиту. Часть ищется по строке
 '"title": "<название>' (начало названия до кавычки), поэтому «Часть 11» основного курса и ветки AI
 не путаются, если передать название целиком. Если у части уже есть уроки — скрипт останавливается.
+
+--track <id> — если части с таким названием ещё нет, она сначала добавляется последней в раздел
+с этим "id" (одной строкой с пустым списком уроков, как заготовки частей в плане), потом заполняется.
+Без --track отсутствующая часть — ошибка: название, скорее всего, написано с опечаткой.
 """
 import json
 import sys
@@ -15,11 +20,55 @@ ROOT = Path.cwd()                                   # корень py-tutorial �
 assert (ROOT / "content" / "course.json").exists(), "run from the py-tutorial root"
 
 
+def closing_bracket(s, open_pos):
+    """Индекс «]», закрывающей «[» в позиции open_pos; скобки внутри строк JSON пропускаются."""
+    depth, i, in_str = 0, open_pos, False
+    while i < len(s):
+        ch = s[i]
+        if in_str:
+            if ch == "\\":
+                i += 1                              # экранированный символ внутри строки
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    raise ValueError("unbalanced brackets in course.json")
+
+
+def add_part(s, track, title, description):
+    """Добавляет пустую часть последней в раздел track; возвращает новый текст файла."""
+    key = f'"id": "{track}"'
+    assert s.count(key) == 1, f"track id must occur exactly once: {track}"
+    parts_open = s.index('"parts": [', s.index(key)) + len('"parts": ')
+    close = closing_bracket(s, parts_open)
+    body_end = len(s[:close].rstrip())              # конец последней части раздела (без пробелов перед «]»)
+    line = (f',\n        {{ "title": "{title}", "description": {json.dumps(description, ensure_ascii=False)}, '
+            f'"lessons": [] }}')
+    return s[:body_end] + line + s[body_end:]
+
+
 def main():
-    title, folder, description = sys.argv[1], sys.argv[2], sys.argv[3]
+    args = sys.argv[1:]
+    track = None
+    if "--track" in args:
+        i = args.index("--track")
+        track = args[i + 1]
+        del args[i:i + 2]
+    title, folder, description = args
     path = ROOT / "content" / "course.json"
     s = path.read_text(encoding="utf-8")
     key = f'{{ "title": "{title}'
+    if s.count(key) == 0 and track:
+        s = add_part(s, track, title, description)
+        json.loads(s)
+        print("added an empty part to track", track)
     assert s.count(key) == 1, f"part title must occur exactly once, found {s.count(key)}: {title}"
     start = s.index(key)
     # Часть записана одной строкой «{ "title": …, "lessons": [] }». Конец объекта — первая «}» после
