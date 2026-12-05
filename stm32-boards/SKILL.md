@@ -12,6 +12,7 @@ description: Справочник по отладочным платам STM32 (
 | Плата | Кристалл | Файл |
 |---|---|---|
 | STM32H7S78-DK | STM32H7S7L8 (Cortex-M7, 600 МГц, XIP из внешней NOR) | [`STM32H7S78-DK.md`](STM32H7S78-DK.md) |
+| NUCLEO-H745ZI-Q | STM32H745ZIT6 (Cortex-M7 + M4, флеш 2 МБ; ядро от SMPS → до 400 МГц) | [`NUCLEO-H745ZI-Q.md`](NUCLEO-H745ZI-Q.md) |
 
 ## Шаги
 
