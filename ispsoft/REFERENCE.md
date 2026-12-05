@@ -172,6 +172,13 @@ IF M0 THEN TMR(T0, 50); ELSE T0 := FALSE; END_IF;   (* T0 := FALSE — сбро�
   E6 узла нет в сети, E7 тайм-аут контроля узла (heartbeat/guarding), E8 одинаковые номера узлов;
   `SR825` — состояние мастера (0 — норма; Bus-OFF и другие — по таблице) [AS HOM, с. 597–598].
   Программа проверяет `SR826…SR829` и снимает разрешения узла, чья ось пропала.
+- Контроль узлов CANopen (CANopen Builder): без Heartbeat или Node Guarding мастер обрыв узла не видит.
+  Heartbeat — «Master Consumer Timeout» должен быть **больше** «Node Heartbeat Producer Time» узла; Guarding —
+  Life time = Guard time × LifeTime factor [CANopen Builder, справка `docs\ispsoft\CANopen_CONFIG_Enu.chm.txt`,
+  таблица параметров узла, гл. 16].
+- **Версия ISPSoft — не ниже 3.25**: в ней закрыты две уязвимости (#588069, #588070) и исправлена загрузка параметра
+  отказоустойчивости станции AS00SCM [ISPSoft Revision History, с. 139]; в 3.23 — сбой загрузки программы AS300 с
+  записью вида `AAA[bbb].c` [с. 135]. История версий — `docs\ispsoft\ISPSoft Revision History-EN.pdf`.
 
 ## Служебные инструкции [AS Instr]
 
