@@ -34,9 +34,14 @@ def _on_grid(v: float) -> bool:
 class Sheet:
     """Один лист схемы: компоненты, провода, точки соединения, метки, символы питания."""
 
-    def __init__(self, title: str):
-        self.sch = ksa.create_schematic(title)
+    def __init__(self, title: str, paper: str = "A4"):
+        """title — заголовок листа; paper — формат («A4», «A3»…): на A4 помещается узел на 10–20 деталей,
+        больше — A3, иначе символы налезают друг на друга."""
+        from kicad_sch_api.core.schematic import Schematic
+        self.sch = Schematic.create(title, paper=paper)
         self.placed = {}      # ref -> (lib_id, (x, y), rot)
+        self.powers = []      # (ref, lib_id, (x, y), rot) символов питания — для подписей повёрнутых
+        self.values = {}      # ref -> номинал (для расчёта места подписи)
         self._pwr = 0
 
     # --- компоненты ---
@@ -47,6 +52,7 @@ class Sheet:
         self.sch.components.add(lib_id=lib_id, reference=ref, value=value, position=at,
                                 footprint=footprint, rotation=rot)
         self.placed[ref] = (lib_id, at, rot)
+        self.values[ref] = value
 
     def pin(self, ref, number):
         """Координата вывода на листе (мм).
@@ -86,9 +92,10 @@ class Sheet:
         """
         self.sch._no_connects.add(position=p)
 
-    def label(self, name, p):
-        """Локальная метка цепи; якорь p — на проводе или на выводе."""
-        self.sch.add_label(name, position=p)
+    def label(self, name, p, rot=0):
+        """Локальная метка цепи; якорь p — на проводе или на выводе. rot=180 — текст идёт влево от якоря
+        (метка на проводе, уходящем от вывода влево: например, у левого ряда разъёма)."""
+        self.sch.add_label(name, position=p, rotation=rot)
 
     def power(self, lib_id, p, rot=0):
         """Символ питания (power:GND, power:+3V3, power:PWR_FLAG…) выводом в точку p."""
@@ -96,6 +103,7 @@ class Sheet:
         ref = f"#FLG{self._pwr:02d}" if lib_id.endswith("PWR_FLAG") else f"#PWR{self._pwr:02d}"
         self.sch.components.add(lib_id=lib_id, reference=ref, value=lib_id.split(":")[1], position=p,
                                 rotation=rot)
+        self.powers.append((ref, lib_id, p, rot))
 
     # --- запись ---
     def save(self, path):
@@ -115,11 +123,39 @@ class Sheet:
                 continue
             if n_pins != 2:
                 continue  # у микросхем подписи из библиотеки читаются нормально
-            if rot in (90, 270):     # лежит горизонтально: обозначение над корпусом, номинал под ним
+            # Как символ лежит на листе — по фактическим выводам, а не по углу: резистор в библиотеке нарисован
+            # вертикально, а диод — горизонтально, и поворот 90° делает их наоборот.
+            p1, p2 = (self.pin(ref, q.number) for q in get_symbol_cache().get_symbol(lib_id).pins)
+            if p1[1] == p2[1]:       # лежит горизонтально: обозначение над корпусом, номинал под ним
                 fields = {"Reference": (x, y - 2.54, "center"), "Value": (x, y + 2.54, "center")}
-            else:                    # стоит вертикально: обе подписи справа
-                fields = {"Reference": (x + 2.54, y - 1.27, "left"), "Value": (x + 2.54, y + 1.27, "left")}
+            elif rot in (0, 180):    # стоит вертикально без поворота: обе подписи справа, от края
+                fields = {"Reference": (x + 3.175, y - 1.27, "left"), "Value": (x + 3.175, y + 1.27, "left")}
+            else:
+                # Стоит вертикально, но символ повёрнут (диод): выравнивание KiCad считает в осях символа, и «влево»
+                # становится вертикальным — ставим по центру, центр правее корпуса на полдлины текста (~1,05 мм/знак).
+                def cx(t):
+                    return round(x + 3.175 + 0.53 * len(t), 2)
+                val = self.values.get(ref, "")
+                fields = {"Reference": (cx(ref), y - 1.27, "center"), "Value": (cx(val), y + 1.27, "center")}
             text = _move_fields(text, ref, fields, angle=_field_angle(rot))
+        # Символ питания, повёрнутый на 90/270 (у разъёма острием вбок): подпись — горизонтально за остриём,
+        # выровнена от символа, иначе KiCad рисует её вертикально поперёк соседних выводов.
+        for ref, lib_id, (x, y), rot in self.powers:
+            if rot not in (90, 270) or lib_id.endswith("PWR_FLAG"):
+                continue
+            pos = get_symbol_cache().get_symbol(lib_id).property_positions.get("Value", (0.0, -3.81, 0))
+            c, s_ = round(math.cos(math.radians(rot))), round(math.sin(math.radians(rot)))
+            dx = pos[0] * c - pos[1] * s_
+            dy = -(pos[0] * s_ + pos[1] * c)
+            # Центр подписи — за остриём символа, в 6,35 мм от вывода (символ длиной около 3 мм + полслова).
+            # По центру: выравнивание «влево/вправо» KiCad отсчитывает в повёрнутых осях символа.
+            sx = (dx > 0) - (dx < 0)
+            sy = (dy > 0) - (dy < 0)
+            # KiCad опускает такую подпись ниже линии вывода — поднимаем на 0,8 мм, чтобы не задеть метку соседнего
+            # вывода разъёма (шаг 2,54 мм).
+            text = _move_fields(text, ref, {"Value": (round(x + 6.35 * sx, 2), round(y + 6.35 * sy - 0.8 * (sy == 0), 2),
+                                                      "center")},
+                                angle=_field_angle(rot))
         # Надпись «PWR_FLAG» длинная и налезает на соседние провода и метки; ромба флага достаточно.
         for i in range(1, self._pwr + 1):
             text = _hide_value(text, f"#FLG{i:02d}")

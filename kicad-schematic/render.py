@@ -56,6 +56,9 @@ def main():
 
     notes = []
     for text, _, d in spans:
+        # Номера выводов (1–3 цифры) у вертикальных выводов KiCad всегда пишет вдоль вывода — это не ошибка.
+        if text.isdigit() and len(text) <= 3:
+            continue
         if (round(d[0], 3), round(d[1], 3)) != (1.0, 0.0):
             notes.append(f"НАПРАВЛЕНИЕ: «{text}» не слева направо (dir={d})")
     for i, (t1, r1, _) in enumerate(spans):
