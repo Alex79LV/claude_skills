@@ -27,7 +27,7 @@ description: Сборка и пересборка APK для Android из гот
 
 ### 4. Сборка
 Порядок (готовый скрипт — `template/build.sh`):
-1. `versionCode` +1 (и `versionName`), если APK будет ставиться поверх прежнего.
+1. `versionCode` +1 (и `versionName`), если APK будет ставиться поверх прежнего. Имя выходного файла — с номером версии (`App-1.3.apk`): на телефоне и в переписке версии иначе путаются.
 2. Копия веб-части в `build/assets/www`.
 3. `aapt2 compile --dir res` → `aapt2 link -I android.jar --manifest … -o base.apk` — **без `-A`** (см. подвохи).
 4. `javac -source 11 -target 11 -cp android.jar` → `java -cp d8.jar com.android.tools.r8.D8 --release --min-api <minSdk>`.
