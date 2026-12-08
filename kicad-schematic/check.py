@@ -10,7 +10,8 @@
   * render: нет наложенных и перевёрнутых надписей.
 Снимок view.png после этого всё равно рассматривается глазами: скрипт не видит, как надпись налезла на провод.
 
-kicad-cli ищется в C:\\Program Files\\KiCad\\<версия>\\bin (берётся самая новая) или в PATH.
+kicad-cli ищется в C:\\Program Files\\KiCad\\<версия>\\bin и %LOCALAPPDATA%\\Programs\\KiCad\\<версия>\\bin
+(берётся самая новая) или в PATH.
 """
 import re
 import shutil
@@ -27,8 +28,18 @@ LIB_WARN = ("lib_symbol_issues", "footprint_link_issues")
 
 
 def kicad_cli() -> str:
-    """Путь к kicad-cli: самая новая версия из Program Files, иначе из PATH."""
-    found = sorted(Path(r"C:\Program Files\KiCad").glob(r"*\bin\kicad-cli.exe"),
+    """Путь к kicad-cli: самая новая версия KiCad из известных папок установки, иначе из PATH.
+
+    Смотрит две папки: C:\\Program Files\\KiCad (установка для всех пользователей) и
+    %LOCALAPPDATA%\\Programs\\KiCad (установка «только для меня» — её делает установщик с ключом
+    /currentuser, когда прав администратора нет). Версию берёт из имени папки (10.0 > 9.0).
+    Ошибка SystemExit — если kicad-cli нет ни там, ни в PATH.
+    """
+    import os
+    roots = [Path(r"C:\Program Files\KiCad")]
+    if os.environ.get("LOCALAPPDATA"):
+        roots.append(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "KiCad")
+    found = sorted((p for r in roots for p in r.glob(r"*\bin\kicad-cli.exe")),
                    key=lambda p: [int(x) for x in re.findall(r"\d+", p.parent.parent.name)] or [0])
     if found:
         return str(found[-1])

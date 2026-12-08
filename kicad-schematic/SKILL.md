@@ -24,7 +24,7 @@ python -m venv .venv
 .venv\Scripts\pip install kicad-sch-api==0.5.6 pymupdf
 ```
 
-Запускайте с `PYTHONUTF8=1`: без него библиотеки пишут файлы в cp1252 и падают на кириллице. `kicad-cli` `check.py` находит сам: самая новая версия в `C:\Program Files\KiCad`.
+Запускайте с `PYTHONUTF8=1`: без него библиотеки пишут файлы в cp1252 и падают на кириллице. `kicad-cli` `check.py` находит сам: самая новая версия в `C:\Program Files\KiCad` или `%LOCALAPPDATA%\Programs\KiCad` (установка «только для меня»).
 
 ## Шаги
 

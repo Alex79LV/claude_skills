@@ -15,8 +15,10 @@ description: Ревью принципиальной схемы и платы э
 
 ```powershell
 $k = (Get-Command kicad-cli -ErrorAction SilentlyContinue).Source
-if (-not $k) { $k = Get-ChildItem 'C:\Program Files\KiCad\*\bin\kicad-cli.exe' | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName }
+if (-not $k) { $k = Get-ChildItem 'C:\Program Files\KiCad\*\bin\kicad-cli.exe', "$env:LOCALAPPDATA\Programs\KiCad\*\bin\kicad-cli.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName }
 ```
+
+Вторая папка — установка «только для меня» (установщик с `/currentuser`, без прав администратора).
 
 Результаты складывай во временную папку сессии (scratchpad), не в проект. Команды только читают проект:
 
