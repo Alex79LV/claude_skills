@@ -4,6 +4,8 @@ r"""Чтение проекта ПЛК ferrocontrol FPS (станки URBAN и �
     python -X utf8 fps_read.py <папка> prog 12            листинг программы 12h: метка, команда, операнды, комментарий
     python -X utf8 fps_read.py <папка> uses job.art       где используется метка (программа:строка, команда)
     python -X utf8 fps_read.py <папка> jobs               коды заданий из заголовков исполнителей («Jobart: 1 = …»)
+    python -X utf8 fps_read.py <корень> find              все проекты ПЛК под корнем, сгруппированные по содержимому
+    python -X utf8 fps_read.py <эталон> diff <другой> [N] какие программы различаются и чем (N строк на программу)
 
 Форматы (проверено на проектах SV815, SV530, AKS 8000):
   * FPSPRGxx.P01 — записи по 78 байт, строки Pascal в CP850: метка +0 (str[8]), команда +9 (str[11]),
@@ -155,9 +157,83 @@ def cmd_jobs(folder: Path):
             print("   ", c)
 
 
+def journal(folder: Path) -> str:
+    """Журнал версий ПЛК: последний файл -VERSION.n (по наибольшему n) или VERSION.TXT; из него — «Grundversion N
+    (дата)», иначе наибольший номер вида «Version N» / «V N»; и имя станка (AKS nnnn / SV nnn), если указано."""
+    num = lambda p: int(p.suffix[1:]) if p.suffix[1:].isdigit() else -1  # noqa: E731
+    files = sorted(folder.glob("-VERSION.*"), key=num, reverse=True) + sorted(folder.glob("VERSION.TXT"))
+    for v in files:
+        t = v.read_bytes().decode("cp850", "replace")
+        m = re.search(r"Grundversion\s+(\d+)\s*:?\s*\(([\d.]+)\)", t)
+        if m:
+            ver = f"Grundversion {m.group(1)} ({m.group(2)})"
+        else:
+            nums = re.findall(r"(?:Version|\bV)\s?(\d+(?:[.,]\d+)?)", t)
+            ver = f"версия {max(nums, key=lambda s: float(s.replace(',', '.')))}" if nums else "?"
+        mach = re.search(r"(AKS\s*\d{4}|SV\s*\d{3})", t)
+        return f"{v.name}: {ver}" + (f" [{mach.group(1).replace(' ', '')}]" if mach else "")
+    return "журнала нет"
+
+
+def cmd_find(root: Path):
+    """Найти все проекты ПЛК под root (папки с ≥ 20 FPSPRGxx.P01) и сгруппировать по содержимому программ.
+    Одинаковые по байтам наборы — одна группа (копии); у группы: журнал, число программ, дата последнего изменения."""
+    import hashlib
+    import os
+    import time
+    groups, meta = collections.defaultdict(list), {}
+    for dp, dn, fn in os.walk(root):
+        dn[:] = [d for d in dn if d.lower() not in ("dosbox-x", ".git")]
+        p01 = sorted(f for f in fn if re.fullmatch(r"FPSPRG[0-9A-Fa-f]{2}\.P01", f, re.I))
+        if len(p01) < 20:
+            continue
+        d, h = Path(dp), hashlib.sha1()
+        for f in p01:
+            h.update(f.upper().encode())
+            h.update((d / f).read_bytes())
+        k = h.hexdigest()[:10]
+        groups[k].append(d)
+        if k not in meta:
+            last = max(os.path.getmtime(d / f) for f in p01)
+            meta[k] = (journal(d), len(p01), time.strftime("%Y-%m-%d", time.localtime(last)))
+    print(f"проектов ПЛК: {sum(len(v) for v in groups.values())}, разных по содержимому: {len(groups)}\n")
+    for k, paths in sorted(groups.items(), key=lambda x: (meta[x[0]][0], meta[x[0]][2])):
+        j, n, last = meta[k]
+        print(f"{k}  прог. {n:3d}  изм. {last}  копий {len(paths):3d}  {j}")
+        for p in sorted(paths, key=lambda x: len(str(x)))[:3]:
+            print("      ", p)
+
+
+def cmd_diff(ref: Path, other: Path, per_prog: int = 12):
+    """Построчное сравнение двух проектов ПЛК: какие программы есть только в одном, какие изменены и чем.
+    Пустой файл программы (0 байт) отмечается отдельно — так выглядят повреждённые копии."""
+    import difflib
+    pa, pb = load_project(ref), load_project(other)
+    fmt = lambda rows: [f"{lab:8s} {cmd:11s} {o1:8s} {o2:8s} | {com}".rstrip()  # noqa: E731
+                        for _, lab, cmd, o1, o2, com in rows]
+    print(f"эталон {ref} ({len(pa)})  против  {other} ({len(pb)})")
+    for n in sorted(set(pa) | set(pb)):
+        if n not in pb:
+            print(f"\n### {n:02X} нет во втором  «{describe(pa[n], 1)}»")
+        elif n not in pa:
+            print(f"\n### {n:02X} только во втором  «{describe(pb[n], 1)}»")
+        elif not pb[n] and pa[n]:
+            print(f"\n### {n:02X} во втором ПУСТОЙ файл (0 строк) — повреждённая копия?  «{describe(pa[n], 1)}»")
+        else:
+            la, lb = fmt(pa[n]), fmt(pb[n])
+            if la == lb:
+                continue
+            d = [x for x in difflib.unified_diff(la, lb, lineterm="", n=0) if not x.startswith(("---", "+++", "@@"))]
+            print(f"\n### {n:02X} «{describe(pa[n], 1)}»: изменено строк {len(d)}")
+            for x in d[:per_prog]:
+                print("   ", x[:140])
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     F, what = Path(sys.argv[1]), sys.argv[2]
     {"modules": lambda: cmd_modules(F), "prog": lambda: cmd_prog(F, sys.argv[3]),
-     "uses": lambda: cmd_uses(F, sys.argv[3]), "jobs": lambda: cmd_jobs(F)}[what]()
+     "uses": lambda: cmd_uses(F, sys.argv[3]), "jobs": lambda: cmd_jobs(F),
+     "find": lambda: cmd_find(F),
+     "diff": lambda: cmd_diff(F, Path(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 12)}[what]()
