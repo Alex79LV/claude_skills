@@ -10,7 +10,7 @@
 | Навыки (`~/.claude/skills`) | git-клон https://github.com/Alex79LV/claude_skills; дальше хуки сами делают pull и push |
 | Хуки синхронизации в `~/.claude/settings.json` | `_setup/install.ps1` |
 | Общие правила в `~/.claude/CLAUDE.md` | `_setup/install.ps1` дописывает правила из `_setup/claude-md-rule.md`, которых ещё нет |
-| Панель «Навыки» (плагин `skills-panel@local-skills`) | `_setup/install.ps1` ставит её из `_setup/skills-panel` через Claude Code CLI; обновляется вместе с `git pull` |
+| Панель «Навыки» (плагин `skills-panel@local-skills`) | `_setup/install.ps1` ставит её из `_setup/skills-panel` через Claude Code CLI; **сама не обновляется** — после правки панели поднять `version` в её `plugin.json` и выполнить `claude plugin update` (см. ниже) |
 | Факты именно этого ПК (версии Python, пути программ) | не переносятся — проверь на месте (шаг 6) |
 | Память проектов, настройки моделей, другие плагины, MCP-серверы, установленные программы | не переносятся — только по просьбе пользователя |
 
@@ -131,5 +131,11 @@ git -C "$env:USERPROFILE\.claude\skills" push --dry-run
 - Панель читает навыки из `~/.claude/skills`. Её переключатель «авто» правит `SKILL.md`, поэтому выключенный на одном ПК
   автозапуск навыка через хук доходит и до других. Новый навык попадает в группу «Прочие», пока его имя не дописано
   в `GROUPS` в `_setup/skills-panel/hooks/register.tsx`. Правки панели проверять:
-  `claude plugin validate` и `claude plugin test` на папку `_setup/skills-panel`; изменения подхватываются в новой
-  сессии или по `/reload-plugins`.
+  `claude plugin validate` и `claude plugin test` на папку `_setup/skills-panel`.
+  Claude Code запускает панель из установленной копии `~/.claude/plugins/cache/local-skills/skills-panel/<версия>`,
+  а не из этой папки: `git pull` её не обновляет. Изменили панель — поднимите `version` в
+  `_setup/skills-panel/.claude-plugin/plugin.json` и выполните `claude plugin marketplace update local-skills` и
+  `claude plugin update skills-panel@local-skills`. Без этого на других ПК панель остаётся старой (09.12.2026 так
+  не появилась группа «Математика и алгоритмы»). Если команды `claude` нет, скопируйте `_setup/skills-panel` поверх
+  установленной копии (старую сохраните рядом) и откройте новую сессию. Список навыков панель читает при старте
+  сессии: навык, добавленный во время сессии, виден в следующей.

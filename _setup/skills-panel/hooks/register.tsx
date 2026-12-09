@@ -16,6 +16,11 @@
 // Папка ~/.claude/skills — git-копия репозитория навыков, и хук Stop отправляет изменения
 // на GitHub: поэтому переключение «авто» через минуту доходит и до других компьютеров.
 // Папки без SKILL.md (например, _setup, где лежит сама панель) в список не попадают.
+//
+// Обновление: Claude Code запускает этот файл из установленной копии плагина
+// (~/.claude/plugins/cache/local-skills/skills-panel/<версия>), git pull её не меняет.
+// После правки поднимите version в .claude-plugin/plugin.json и обновите плагин
+// (порядок — _setup/NEW-PC.md); список навыков читается при старте сессии.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
