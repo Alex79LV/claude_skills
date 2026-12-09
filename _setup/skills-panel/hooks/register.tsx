@@ -54,6 +54,7 @@ const GROUPS: { title: string; names: string[] }[] = [
     names: ['legacy-format-re', 'br-module-re', 'codesys-prg-re', 'dos-emulation', 'reverse-engineer-anything'],
   },
   { title: 'Отладка и тесты', names: ['diagnosing-bugs', 'tdd'] },
+  { title: 'Математика и алгоритмы', names: ['math-calc', 'verify-math', 'algorithms'] },
   { title: 'Планирование', names: ['grilling', 'domain-modeling'] },
   {
     title: 'Сессия и документы',
