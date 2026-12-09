@@ -51,7 +51,7 @@ const GROUPS: { title: string; names: string[] }[] = [
   {
     // Чужие программы и железо без исходников: форматы файлов, модули ПЛК B&R, DOS-ПО, бинарники
     title: 'Разбор старых систем',
-    names: ['legacy-format-re', 'br-module-re', 'dos-emulation', 'reverse-engineer-anything'],
+    names: ['legacy-format-re', 'br-module-re', 'codesys-prg-re', 'dos-emulation', 'reverse-engineer-anything'],
   },
   { title: 'Отладка и тесты', names: ['diagnosing-bugs', 'tdd'] },
   { title: 'Планирование', names: ['grilling', 'domain-modeling'] },
