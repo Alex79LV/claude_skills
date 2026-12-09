@@ -1,62 +1,62 @@
 ---
 name: math-calc
-description: Exact and symbolic math with SymPy instead of mental arithmetic. Use whenever an answer depends on a calculation - fractions, big numbers, roots of equations, systems, derivatives, integrals, limits, series, ODEs, Laplace transforms, matrices (det, inverse, eigenvalues, linear systems), number theory (gcd, primes, modular inverse), descriptive statistics, hex/bin conversion - or when the user says "посчитай", "вычисли", "реши уравнение", "найди производную/интеграл", "calculate", "solve", "integrate".
+description: Точный и символьный расчёт на SymPy вместо счёта в уме. Использовать, когда ответ зависит от вычисления — дроби, большие числа, корни уравнений, системы, производные, интегралы, пределы, ряды, ОДУ, преобразование Лапласа, матрицы (определитель, обратная, собственные числа, линейные системы), теория чисел (НОД, простые, обратный по модулю), статистика, перевод hex/bin — или когда пользователь просит «посчитай», «вычисли», «реши уравнение», «найди производную / интеграл».
 ---
 
-# math-calc - exact calculator
+# math-calc — точный калькулятор
 
-Never compute non-trivial numbers or symbolic results in your head. Run the bundled script and report its output.
+Ведущее слово — **посчитано скриптом**: каждое нетривиальное число и каждый символьный результат в ответе получены запуском `calc.py`, а не в уме. В ответ идёт то, что вывел скрипт.
 
-## Running
+## Запуск
 
-The script is `scripts/calc.py` inside this skill's base directory (the path shown when the skill loads; inside a plugin it is `${CLAUDE_PLUGIN_ROOT}/skills/math-calc/scripts/calc.py`).
+Скрипт — `scripts/calc.py` в папке этого навыка (путь показывается при загрузке навыка).
 
 ```bash
-python3 <skill-dir>/scripts/calc.py <op> [args...] [--prec N]
-python3 <skill-dir>/scripts/calc.py help      # list of all ops
+python3 <папка-навыка>/scripts/calc.py <операция> [аргументы...] [--prec N]
+python3 <папка-навыка>/scripts/calc.py help      # список всех операций
 ```
 
-On Windows use `python` or `py` instead of `python3`. Quote every expression argument.
+На Windows — `python` или `py` вместо `python3`. Каждое выражение — в кавычках.
 
-Output is JSON: `result` (exact SymPy form), `latex`, and `numeric` when the result is a number. An `error` key means the call failed - fix the syntax and retry instead of guessing.
+Вывод — JSON: `result` (точный вид SymPy), `latex` и `numeric`, если результат — число. Ключ `error` значит, что вызов не удался: исправьте запись выражения и запустите снова.
 
-If SymPy is missing, install it once (`python -m pip install sympy`, add `--break-system-packages` on Debian-style Linux). If installing is impossible, say so, then fall back to Python's `fractions`/`decimal` for arithmetic and state that symbolic results were not machine-checked.
+Нет SymPy — поставьте один раз: `python -m pip install sympy` (на Linux типа Debian добавьте `--break-system-packages`). Если поставить нельзя, скажите об этом, считайте арифметику через `fractions` / `decimal` Python и прямо напишите, что символьные результаты машиной не проверены.
 
-## Expression syntax
+## Запись выражений
 
-- Powers `x**2` or `x^2`; implicit multiplication `2x`, `3(x+1)`. Write `x*(y+1)`, not `x(y+1)` (that is read as a function call).
-- Functions: `sqrt sin cos tan asin atan exp log ln Abs floor ceiling factorial`; `log(x, 2)` for base 2.
-- Constants: `pi`, `E` or `e` (Euler's number, so do not use `e` as a variable), `I` or `j` (imaginary unit), `oo` (infinity).
-- Equations use a single `=`: `"x^2 - 5x + 6 = 0"`. Exact fractions: `1/3 + 1/6` stays rational.
-- Matrices: `"[[1,2],[3,4]]"`; vectors `"[1,2]"`. Data lists: `"1, 2, 3.5, 4"`.
+- Степень — `x**2` или `x^2`; умножение можно не писать: `2x`, `3(x+1)`. Пишите `x*(y+1)`: запись `x(y+1)` читается как вызов функции.
+- Функции: `sqrt sin cos tan asin atan exp log ln Abs floor ceiling factorial`; `log(x, 2)` — логарифм по основанию 2.
+- Константы: `pi`, `E` или `e` (число Эйлера, поэтому переменную `e` не называйте), `I` или `j` (мнимая единица), `oo` (бесконечность).
+- Уравнение — одним `=`: `"x^2 - 5x + 6 = 0"`. Дроби точные: `1/3 + 1/6` остаётся рациональным.
+- Матрицы: `"[[1,2],[3,4]]"`, векторы `"[1,2]"`. Ряд данных: `"1, 2, 3.5, 4"`.
 
-## Most used ops
+## Частые операции
 
-| Task | Command |
+| Задача | Команда |
 |---|---|
-| Number, high precision | `eval "sqrt(2)*pi" --prec 40` |
-| Simplify / expand / factor | `simplify "..."`, `expand "..."`, `factor "x^4-1"`, `factor 360` (prime factors) |
-| Partial fractions | `apart "1/(s*(s+1))" s` |
-| Solve equation | `solve "x^3 - 2x = 1" x` |
-| Solve system | `system "x+y=3; x-y=1" x,y` |
-| Numeric root | `nsolve "cos(x) = x" x 0.7` |
-| Derivative | `diff "x^2*sin(x)" x 2` (2nd order) |
-| Integral | `integrate "exp(-x^2)" x -oo oo`, indefinite: `integrate "1/x" x` |
-| Limit / series | `limit "sin(x)/x" x 0`, `series "exp(x)" x 0 6` |
-| Sum | `sum "1/k^2" k 1 oo` |
-| ODE | `dsolve "f(x).diff(x,2) + f(x) = 0" "f(x)"` |
-| Laplace | `laplace "exp(-a*t)" t s`, `ilaplace "1/(s+2)" s t` |
-| Substitute | `subs "R1*R2/(R1+R2)" "R1=10e3, R2=4.7e3"` |
-| Equality check | `compare "sin(x)^2" "1 - cos(x)^2"` |
-| Matrices | `det`, `inv`, `rank`, `rref`, `eigen`, `transpose "[[..]]"`, `matmul A B`, `linsolve A "[b1,b2]"` |
-| Number theory | `gcd 84 120`, `lcm 4 6 10`, `isprime 97`, `prime 100`, `modinv 3 11`, `powmod 2 100 7`, `binomial 10 3` |
-| Statistics | `stats "2,4,4,4,5,5,7,9"` (mean, median, population and sample variance/std) |
-| Bases | `base 0xFF`, `base 0b1011`, `base 255` |
+| Число с большой точностью | `eval "sqrt(2)*pi" --prec 40` |
+| Упростить / раскрыть / разложить | `simplify "..."`, `expand "..."`, `factor "x^4-1"`, `factor 360` (простые множители) |
+| Простые дроби | `apart "1/(s*(s+1))" s` |
+| Уравнение | `solve "x^3 - 2x = 1" x` |
+| Система | `system "x+y=3; x-y=1" x,y` |
+| Численный корень | `nsolve "cos(x) = x" x 0.7` |
+| Производная | `diff "x^2*sin(x)" x 2` (вторая) |
+| Интеграл | `integrate "exp(-x^2)" x -oo oo`, неопределённый: `integrate "1/x" x` |
+| Предел / ряд | `limit "sin(x)/x" x 0`, `series "exp(x)" x 0 6` |
+| Сумма | `sum "1/k^2" k 1 oo` |
+| ОДУ | `dsolve "f(x).diff(x,2) + f(x) = 0" "f(x)"` |
+| Лаплас | `laplace "exp(-a*t)" t s`, `ilaplace "1/(s+2)" s t` |
+| Подстановка | `subs "R1*R2/(R1+R2)" "R1=10e3, R2=4.7e3"` |
+| Равны ли выражения | `compare "sin(x)^2" "1 - cos(x)^2"` |
+| Матрицы | `det`, `inv`, `rank`, `rref`, `eigen`, `transpose "[[..]]"`, `matmul A B`, `linsolve A "[b1,b2]"` |
+| Теория чисел | `gcd 84 120`, `lcm 4 6 10`, `isprime 97`, `prime 100`, `modinv 3 11`, `powmod 2 100 7`, `binomial 10 3` |
+| Статистика | `stats "2,4,4,4,5,5,7,9"` (среднее, медиана, дисперсия и СКО генеральные и выборочные) |
+| Системы счисления | `base 0xFF`, `base 0b1011`, `base 255` |
 
-Full reference with outputs: `references/ops.md`.
+Полный справочник с результатами — [`references/ops.md`](references/ops.md).
 
-## Reporting
+## Ответ
 
-- Give the exact result first, then the decimal value with sensible precision and units if the problem has units.
-- For multi-step problems, run each non-trivial step through the script; show the key formulas, not the JSON.
-- If the user asks to double-check a derivation, use the verify-math skill.
+- Сначала точный результат, затем десятичное значение с разумной точностью и единицами, если они есть в задаче.
+- В многошаговой задаче каждый нетривиальный шаг — через скрипт; в ответе показывайте ключевые формулы, а не JSON.
+- Просят перепроверить вывод — навык `verify-math`.

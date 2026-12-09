@@ -1,53 +1,55 @@
 ---
 name: algorithms
-description: Designing, analysing and testing algorithms and data structures - choosing an approach for given constraints, complexity (Big-O, recurrences, amortised), proving correctness with invariants, stress-testing a fast solution against brute force, measuring complexity empirically, and embedded-friendly variants (fixed-point, no heap, ring buffers, CRC, integer sqrt, filters). Use for "какой алгоритм", "оптимизируй", "сложность алгоритма", "почему медленно", "найди баг в алгоритме", "структура данных для", "algorithm", "complexity", "Big-O", "stress test", "leetcode/olympiad problem".
+description: Проектирование, анализ и проверка алгоритмов и структур данных — выбор подхода под ограничения, сложность (O-большое, рекуррентные соотношения, амортизация), доказательство корректности через инварианты, стресс-тест быстрого решения против переборного, замер сложности на практике, варианты для микроконтроллеров (фиксированная точка, без кучи, кольцевой буфер, CRC, целый корень, фильтры). Использовать, когда спрашивают «какой алгоритм», «оптимизируй», «сложность алгоритма», «почему медленно», «найди баг в алгоритме», «какая структура данных», или дают олимпиадную задачу.
 ---
 
-# algorithms - design, analyse, test
+# algorithms — выбор, анализ, проверка
 
-## Workflow
+Ведущее слово — **стресс-тест**: быстрое решение считается правильным, когда оно совпало с очевидно верным переборным на сотнях случайных входов, а не когда «выглядит верно».
 
-1. **Pin the constraints first**: input size n (and other parameters), time limit, memory limit, value ranges (overflow!), online vs offline, worst case vs typical. On a microcontroller also: RAM/flash, heap allowed or not, FPU present or not, ISR time budget.
-2. **Pick the target complexity** from the size table in `references/cheatsheet.md` (≈10^8 simple operations/s on a PC, ≈10^6-10^7/s on a Cortex-M at tens of MHz).
-3. **Choose the technique** - match the problem against the pattern list in the cheatsheet (two pointers, prefix sums, binary search on answer, greedy + exchange argument, DP, graphs, union-find, segment/Fenwick tree, hashing, etc.).
-4. **Argue correctness**: state a loop invariant or the DP recurrence with its base cases; for greedy, give the exchange argument. Check edge cases: empty input, n=1, all equal, sorted/reverse-sorted, max values, negatives, duplicates.
-5. **Analyse complexity** - time and memory, worst case. For recurrences use the Master theorem; check sums and recurrences with the math-calc skill (`sum`, `solve`, `limit`) rather than by hand.
-6. **Write a brute-force version** (obviously correct, small n) alongside the fast one.
-7. **Stress-test** with `scripts/stress.py` until hundreds of random tests pass. When a test fails, shrink the input with the generator (smaller n, smaller values) and fix the bug before anything else.
-8. **Measure** with `scripts/bigo.py` when the real complexity is in doubt or the user says "slow".
+## Порядок
 
-## Scripts (in this skill's base directory; inside the plugin: `${CLAUDE_PLUGIN_ROOT}/skills/algorithms/scripts/`)
+1. **Сначала ограничения**: размер входа n (и другие параметры), лимит времени, лимит памяти, диапазоны значений (переполнение!), онлайн или офлайн, худший или типичный случай. На микроконтроллере ещё: ОЗУ и флеш, разрешена ли куча, есть ли FPU, бюджет времени прерывания.
+2. **Целевая сложность** — по таблице размеров в [`references/cheatsheet.md`](references/cheatsheet.md) (≈10⁸ простых операций в секунду на ПК, ≈10⁶–10⁷ на Cortex-M с частотой в десятки МГц).
+3. **Приём** — сопоставьте задачу со списком шаблонов в шпаргалке: два указателя, префиксные суммы, бинарный поиск по ответу, жадный алгоритм с обменным аргументом, ДП, графы, система непересекающихся множеств, дерево отрезков и Фенвика, хеширование и т. д.
+4. **Корректность**: сформулируйте инвариант цикла или рекуррентное соотношение ДП с базовыми случаями; для жадного — обменный аргумент. Проверьте граничные случаи: пустой вход, n = 1, все равны, отсортировано по возрастанию и убыванию, максимальные значения, отрицательные, повторы.
+5. **Сложность** — по времени и памяти, в худшем случае. Для рекуррент — основная теорема; суммы и рекурренты проверяйте навыком `math-calc` (`sum`, `solve`, `limit`).
+6. **Переборное решение** — очевидно верное, для малых n, рядом с быстрым.
+7. **Стресс-тест** — `scripts/stress.py`, пока не пройдут сотни случайных тестов. Упал тест — уменьшите вход генератором (меньше n, меньше значения) и исправьте ошибку прежде всего остального.
+8. **Замер** — `scripts/bigo.py`, когда реальная сложность под вопросом или пользователь говорит «медленно».
 
-Language-agnostic: each program is a shell command that reads stdin and writes stdout (Python, compiled C/C++, Java ...). On Windows use `python` instead of `python3`.
+## Скрипты (в папке `scripts/` этого навыка)
+
+Не зависят от языка: каждая программа — команда оболочки, которая читает stdin и пишет stdout (Python, скомпилированный C/C++, Java…). На Windows — `python` вместо `python3`.
 
 ```bash
-# fast vs brute force on 500 random inputs; generator gets the seed as its last argument
+# быстрое против переборного на 500 случайных входах; генератор получает seed последним аргументом
 python3 stress.py --fast "./fast" --slow "python3 brute.py" --gen "python3 gen.py" -n 500
-# when several answers are valid, use a checker: CHECKER <input_file> <output_file>, exit 0 = OK
+# если верных ответов несколько — проверяющая программа: CHECKER <файл_входа> <файл_ответа>, код 0 = верно
 python3 stress.py --fast "python3 sol.py" --gen "python3 gen.py" --checker "python3 check.py"
-# empirical complexity; generator gets "<n> <seed>"
+# сложность на практике; генератор получает "<n> <seed>"
 python3 bigo.py --cmd "./fast" --gen "python3 gen.py" --sizes 100000,200000,400000,800000
 ```
 
-stress.py exits 1 on the first mismatch, crash or timeout and saves `input.txt`, `fast.txt`, `expected.txt` to `./stress_fail`. bigo.py prints a timing table, the log-log slope and the best-fitting model.
+`stress.py` завершается с кодом 1 на первом расхождении, падении или превышении времени и сохраняет `input.txt`, `fast.txt`, `expected.txt` в `./stress_fail`. `bigo.py` печатает таблицу времён, наклон в логарифмических координатах и наиболее подходящую модель.
 
-Generator template (Python):
+Шаблон генератора (Python):
 
 ```python
 import random, sys
 seed = int(sys.argv[-1]); random.seed(seed)
-n = random.randint(1, 8)                      # keep it small: brute force must be fast
+n = random.randint(1, 8)                      # маленький вход: перебор должен успевать
 print(n); print(*[random.randint(-5, 5) for _ in range(n)])
 ```
 
-## Embedded specifics
+## Для микроконтроллеров
 
-- Prefer O(1) memory and no dynamic allocation; size static buffers from the worst case.
-- Avoid division and floating point in ISRs on cores without FPU/divider; use shifts, fixed-point (Q15/Q31) and lookup tables.
-- Watch integer overflow in intermediate products (use 64-bit accumulators, saturating arithmetic).
-- Make timing deterministic: bounded loops, no recursion of unbounded depth.
-- Ready patterns (ring buffer, CRC, moving average, median-of-3, EMA filter, integer sqrt, binary search on sorted table with interpolation, debouncing, PID with anti-windup) are in `references/cheatsheet.md`.
+- Память O(1) и статические буферы, размер — по худшему случаю; без динамического выделения.
+- В прерываниях на ядрах без FPU и аппаратного деления — сдвиги, фиксированная точка (Q15/Q31) и таблицы.
+- Промежуточные произведения — в 64-битных аккумуляторах или с насыщением: так не будет переполнения.
+- Детерминированное время: ограниченные циклы, рекурсия только ограниченной глубины.
+- Готовые шаблоны (кольцевой буфер, CRC, скользящее среднее, медиана из трёх, экспоненциальный фильтр, целый корень, бинарный поиск по таблице с интерполяцией, антидребезг, ПИД с защитой от насыщения интегратора) — в [`references/cheatsheet.md`](references/cheatsheet.md).
 
-## Reporting
+## Ответ
 
-Give: idea in 1-3 sentences, complexity (time / memory), the code, the invariant or recurrence, and what was tested (stress-test count, sizes measured). Never claim a complexity or correctness that was not argued or tested.
+Идея в 1–3 предложениях, сложность (время / память), код, инвариант или рекуррента и что проверено (сколько стресс-тестов, на каких размерах замер). Сложность и корректность называйте только обоснованные или проверенные.
