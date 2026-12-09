@@ -50,8 +50,23 @@ def short(name, pou):
 NUM = r"(-?0x[0-9a-f]+|-?\d+|'[^']*')"
 
 
-def analyse(pou, body):
+def step_helpers(funcs):
+    """Действия «следующий шаг»: функции, тело которых только прибавляет число к шагу станции.
+    Пример (AKS 6xxx, POU_444): `uVar1 = (uint)ST_Ablauf_Step; ST_Ablauf_Step = (word)(uVar1 + 100);`.
+    Возвращает {имя функции: (метка шага, приращение)}; вызов такой функции в шаге S означает переход на S + приращение."""
+    out = {}
+    rx = re.compile(r"uVar\d+ = \(uint\)(\w+_Step);\s*\1 = \(word\)\(uVar\d+ \+ (\d+)\);")
+    for name, body in funcs.items():
+        m = rx.search(body)
+        if m and body.count(";") < 12:
+            out[name] = (m.group(1), int(m.group(2)))
+    return out
+
+
+def analyse(pou, body, helpers=None):
     step = f"{pou}_Step"
+    # вызовы действий «следующий шаг» именно этой станции
+    adds = {h: inc for h, (lbl, inc) in (helpers or {}).items() if lbl == step}
     out = {"jobs": [], "steps": []}
     # Приём заданий: if (*p_Job_X == N) { *p_Job_X = M; Step = S; }
     for m in re.finditer(r"if \(\*(\w+) == " + NUM + r"\) \{", body):
@@ -80,7 +95,11 @@ def analyse(pou, body):
             if name == step or name.startswith(("uVar", "iVar", "bVar", "cVar", "sVar", "DAT_", "_DAT_", "extraout")):
                 continue
             waits.append(f"{c.group(1)}{short(name, pou)}{c.group(3)}{num(c.group(4))}")
-        nxt = sorted({num(x) for x in re.findall(re.escape(step) + r" = " + NUM + ";", b)})
+        nxt = {num(x) for x in re.findall(re.escape(step) + r" = " + NUM + ";", b)}
+        for h, inc in adds.items():  # переход через действие «следующий шаг»
+            if "(*p" + h + ")" in b:
+                nxt.add(s + inc)
+        nxt = sorted(nxt)
         out["steps"].append((s, list(dict.fromkeys(writes)), list(dict.fromkeys(waits)), nxt))
     return out
 
@@ -107,10 +126,11 @@ def main():
                 "«Сравнивает» — все сравнения в теле шага: условия ожидания и ветвления вместе, без И/ИЛИ. "
                 "Приставка `p_` — поле-указатель на глобальную переменную, `in_` — входное значение, `*` — запись или "
                 "чтение через указатель.\n\n")
+        helpers = step_helpers(funcs)
         for pou in sorted(stations):
             if pou not in funcs:
                 continue
-            a = analyse(pou, funcs[pou])
+            a = analyse(pou, funcs[pou], helpers)
             f.write(f"## {pou} — {', '.join(stations[pou])}\n\n")
             if a["jobs"]:
                 f.write("Принимает задания: " + "; ".join(

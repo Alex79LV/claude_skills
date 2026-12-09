@@ -6,7 +6,7 @@
 
 Печатает:
   1. платформу кода по началу блока кода: x86 (SP RTE, Windows) или ARM (PLCWinCE, Windows CE);
-  2. задачи из хвоста: имя, приоритет (0 — высший), интервал (мс), номер POU (слот в таблице = номер + 1);
+  2. задачи из хвоста: имя, приоритет (0 — высший), интервал (мс), номер POU (слот в таблице = номер + k, k — сдвиг внешних функций);
   3. строку проекта (*.pro и комментарий);
   4. есть ли символы: *.SDB меньше 1 КБ — символов нет (OPC и шлюз не отдадут переменные по имени);
   5. признаки встроенной визуализации (Draw*/VISU_TASK) и программной плавающей точки (real_add…).
@@ -53,10 +53,24 @@ def main():
         return 2
     prg = open(sys.argv[1], "rb").read()
     print("Платформа:", platform(prg))
-    print("Задачи (приоритет 0 — высший; слот POU = номер + 1):")
+    # Слот программы задачи = номер + k, где k — тот же сдвиг, что у внешних функций (SV530: 1, AKS 6xxx: 13).
+    # Для x86 k подбирается по таблице POU (prg_symbols.externals_offset); для ARM таблица не разобрана — k неизвестен.
+    k = None
+    if platform(prg).startswith("x86"):
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import prg_symbols as ps
+            pous, _ = ps.parse_pou_table(prg)
+            ext = ps.parse_externals(prg)  # слоты при k = 1; ниже — подбор настоящего k
+            raw = {s - 1: n for s, n in ext.items()}
+            k = ps.externals_offset(prg, raw, pous)[0]
+        except SystemExit:
+            k = None
+    print("Задачи (приоритет 0 — высший; слот POU = номер + {}):".format(k if k is not None else "k, k не определён"))
     ts = tasks(prg)
     for name, kind, prio, ms, extra, pou in ts:
-        print(f"  {name:<18} приоритет {prio:>2}  интервал {ms:>7.1f} мс  POU {pou} (0x{pou:X})  вид 0x{kind:X}  поле+12 {extra}")
+        slot = f", слот {pou + k}" if k is not None else ""
+        print(f"  {name:<18} приоритет {prio:>2}  интервал {ms:>7.1f} мс  POU {pou} (0x{pou:X}){slot}  вид 0x{kind:X}  поле+12 {extra}")
     if not ts:
         print("  не найдены — искать имя задачи (PLC_PRG, VISU_TASK) в strings и сверить раскладку")
     m = re.search(rb"([A-Za-z0-9_\-]+\.pro)\x00+([ -~\r\n]{0,200})", prg)
