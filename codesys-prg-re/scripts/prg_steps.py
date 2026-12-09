@@ -96,6 +96,10 @@ def main():
         m = re.search(r";(\w+)\.p_\w*(?:Step|Schritt)_?(\w*);", line)
         if m:
             stations.setdefault(m.group(1), []).append(m.group(2))
+        # правило 2 prg_locals.py: поле шага найдено через глобальную структуру состояния (station=<имя>)
+        m2 = re.search(r";(\w+)\.Step;\w*;station=(\w+)$", line)
+        if m2:
+            stations.setdefault(m2.group(1), []).append(m2.group(2))
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("# Автоматы шагов программ-станций CoDeSys\n\n")
         f.write("Сделано prg_steps.py по псевдокоду. Номера шагов — те же, что в глобальных счётчиках шага. "

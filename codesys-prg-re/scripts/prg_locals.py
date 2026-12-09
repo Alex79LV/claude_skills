@@ -44,6 +44,7 @@ def main():
             labels[sanitize(f[4])] = f[5]  # метка -> тип
     funcs = split_functions(open(src, encoding="utf-8").read())
     names = collections.defaultdict(set)
+    stations = {}  # адрес поля шага -> имя станции (правило 2)
     assign = re.compile(r"^\s*_?DAT_([0-9a-f]{8})\s*=\s*(&?)([A-Za-z_]\w*);\s*$")
     out_assign = re.compile(r"^\s*([A-Za-z_]\w*)\s*=\s*(?:\(\w+\))?_?DAT_([0-9a-f]{8});\s*$")
     call = re.compile(r"\(\*p([A-Za-z0-9_]+)\)")
@@ -77,7 +78,26 @@ def main():
             m = step.match(line)
             if m and int(m.group(1), 16) in ptr_step:
                 names[int(m.group(2), 16)].add((f"{fname}.Step", "UINT", 2))
+    # Правило 2 (AKS 6xxx): программа-сборщик копирует шаги станций в глобальную структуру состояния,
+    #   Status_uiStepSchweissen = _DAT_000364a5;
+    # Поле справа — шаг станции «Schweissen»; станция — та POU, которая чаще всех сравнивает это поле с числами
+    # (`_DAT_000364a5 == 1000`) — это её автомат шагов. Имя станции пишется в последнюю колонку: station=<имя>.
+    collect = re.compile(r"^\s*(\w*(?:Step|Schritt)(\w*))\s*=\s*(?:\(\w+\))?_?DAT_([0-9a-f]{8});\s*$")
+    station_of = {}
+    for fname, body in funcs.items():
+        for line in body.splitlines():
+            m = collect.match(line)
+            if m and m.group(1) in labels:
+                station_of[int(m.group(3), 16)] = m.group(2).lstrip("_") or m.group(1)
+    for addr, st in station_of.items():
+        cmp = re.compile(r"_?DAT_{:08x}\s*==\s*(?:0x[0-9a-f]+|\d+)".format(addr))
+        counts = collections.Counter({fn: len(cmp.findall(b)) for fn, b in funcs.items()})
+        owner, n = counts.most_common(1)[0] if counts else (None, 0)
+        if owner and n >= 2:  # хотя бы два сравнения с номерами шагов — это автомат шагов
+            names[addr] = {(f"{owner}.Step", "UINT", 2)}
+            stations[addr] = st
     rows = [f"VAR;0;{a:x};{next(iter(s))[2]};{next(iter(s))[0]};{next(iter(s))[1]};"
+            + (f"station={stations[a]}" if a in stations else "")
             for a, s in sorted(names.items()) if len(s) == 1]
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("kind;slot;addr;size;name;note;nargs\n" + "\n".join(rows) + "\n")

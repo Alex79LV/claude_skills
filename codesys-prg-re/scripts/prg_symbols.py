@@ -6,12 +6,14 @@
 
 Находит сам:
 - функцию заполнения таблицы POU (`call $+5 / pop edx`, затем `mov [0x2000+4i],размер` / `add eax,rel` / `mov [4i],eax`);
-- список внешних функций «имя\\0 u16» (начало — первое имя из KNOWN_EXT_START, по умолчанию TAN), слот = u16 + 1;
-- базы областей: `mov dword [AREA_TAB + 4k], база` (AREA_TAB по умолчанию 0x4004, k = номер области VARLIST);
+- список внешних функций «имя\\0 u16» (начало — первое имя из KNOWN_EXT_START, по умолчанию TAN), слот = u16 + k,
+  сдвиг k подбирается по данным (SV530: 1, AKS 6xxx: 13), см. externals_offset();
+- базы областей: `mov dword [AREA_TAB + 4k], база`, k = номер области VARLIST; AREA_TAB = заголовок +0x28 плюс 0x2000
+  (SV530: 0x4004, AKS 6xxx: 0x4034);
 - число аргументов каждого слота по местам вызова `call [4i]` + `add esp,N`.
 
 Запуск:
-  python -X utf8 prg_symbols.py DEFAULT.PRG VARLIST.CSV symbols.csv [names.csv] [--area-tab 0x4004]
+  python -X utf8 prg_symbols.py DEFAULT.PRG VARLIST.CSV symbols.csv [names.csv] [--area-tab АДРЕС]  (по умолчанию — заголовок +0x28 плюс 0x2000)
 names.csv (необязательно): строки `номер;имя;пояснение` — известные имена POU (PLC_PRG, найденные станции…).
 Ошибки разбора прерывают работу с понятным сообщением: таблица символов без таблицы POU бесполезна.
 """
@@ -52,8 +54,33 @@ def parse_pou_table(d):
     return {slot // 4: (a, sizes.get(slot + 0x2000, 0)) for slot, a in addrs.items()}, m.start()
 
 
-def parse_externals(d):
-    """{слот: имя} внешних функций. Список «имя\\0 u16» в конце блока кода."""
+def externals_offset(d, raw, pous):
+    """Сдвиг k в правиле «слот = u16 + k» для внешних функций.
+
+    Сдвиг зависит от проекта: у SV530 (SP RTE 2010) k = 1, у AKS 6xxx (2009) k = 13. В обоих случаях он равен
+    наименьшему слоту с кодом POU, но надёжнее подобрать его по данным. Подходит k, при котором ни один слот внешней
+    функции не совпадает со слотом кода; из таких берётся k с наибольшим числом вызовов `call [4*слот]` по этим слотам.
+    raw — {u16: имя}. Возвращает (k, число вызовов) или поднимает SystemExit, если подходящего сдвига нет."""
+    calls = collections.Counter()
+    for m in re.finditer(rb"\xff\x15(....)", d, re.S):
+        cell = struct.unpack("<I", m.group(1))[0]
+        if cell % 4 == 0 and cell < 0x2000:
+            calls[cell // 4] += 1
+    best = None
+    for k in range(-8, 65):
+        if any(u + k in pous for u in raw):
+            continue
+        n = sum(calls.get(u + k, 0) for u in raw)
+        if best is None or n > best[1]:
+            best = (k, n)
+    if best is None or best[1] == 0:
+        raise SystemExit("не найден сдвиг слотов внешних функций без пересечения с кодом — см. FORMAT.md")
+    return best
+
+
+def parse_externals(d, pous=None):
+    """{слот: имя} внешних функций. Список «имя\\0 u16» в конце блока кода.
+    Слот = u16 + k; k подбирается externals_offset() по таблице POU (без pous — k = 1, как у SV530)."""
     # начало списка — известное имя, перед которым не латинская буква (иначе «TAN» нашёлся бы внутри «ATAN»).
     # bytes.isalpha() — только ASCII: перед первым именем стоит FF, а chr(0xFF) = «ÿ» str.isalpha() считает буквой.
     starts = [m.start() for s in KNOWN_EXT_START for m in re.finditer(re.escape(s), d)
@@ -67,11 +94,12 @@ def parse_externals(d):
             name = d[i:j].decode("latin-1")
             if not name or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
                 break
-            ext[struct.unpack_from("<H", d, j + 1)[0] + 1] = name
+            ext[struct.unpack_from("<H", d, j + 1)[0]] = name
             i = j + 3
         if len(ext) > len(best):
             best = ext
-    return best
+    k = externals_offset(d, best, pous)[0] if pous else 1
+    return {u + k: name for u, name in best.items()}
 
 
 def area_bases(d, tab):
@@ -120,7 +148,7 @@ def parse_varlist(path, bases):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    tab = 0x4004
+    tab = None  # по умолчанию — из заголовка файла (см. ниже)
     if "--area-tab" in sys.argv:
         tab = int(sys.argv[sys.argv.index("--area-tab") + 1], 0)
         args = [a for a in args if a != sys.argv[sys.argv.index("--area-tab") + 1]]
@@ -134,11 +162,19 @@ def main():
             if f and f[0].strip().isdigit():
                 names[int(f[0])] = (f[1], (f[2] if len(f) > 2 else "").replace(";", ","))
     d = open(prg, "rb").read()
+    if tab is None:
+        # Таблица баз областей лежит за таблицей размеров POU: заголовок +0x28 = адрес таблицы размеров
+        # (SV530: 0x2004 -> базы с 0x4004; AKS 6xxx: 0x2034 -> базы с 0x4034). Базы пишутся в [таблица + 4*k].
+        tab = struct.unpack_from("<I", d, 0x28)[0] + 0x2000
     pous, init_at = parse_pou_table(d)
-    ext = parse_externals(d)
+    ext = parse_externals(d, pous)
     clash = sorted(set(ext) & set(pous))
     if clash:
-        raise SystemExit(f"слоты внешних функций совпали со слотами POU {clash[:10]} — проверьте правило «u16 + 1»")
+        raise SystemExit(f"слоты внешних функций совпали со слотами POU {clash[:10]} — проверьте правило «u16 + k»")
+    # Якорь для проверки сдвига: TON — самая вызываемая внешняя функция; у вызова в экземпляр пишутся IN (+5) и PT (+6)
+    ton = next((s for s, n in ext.items() if n == "TON"), None)
+    if ton is not None:
+        print(f"TON = слот {ton}")
     bases = area_bases(d, tab)
     vars_ = parse_varlist(varlist, bases)
     nargs = count_args(d)
