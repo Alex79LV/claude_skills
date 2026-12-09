@@ -1,14 +1,15 @@
 ---
 name: reverse-engineer-anything
-description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture, and of Linux desktop apps with a task from a request. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Also microcontroller firmware dumps (raw bin, Intel HEX, ELF; Cortex-M, AVR), FPGA bitstreams, and unknown serial or fieldbus protocols from captures (UART, RS-485, SPI, I2C, CAN, Modbus) — прошивка, дамп, протокол обмена. Skip REA for ordinary source-repository architecture analysis.
+description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture, and of Linux desktop apps with a task from a request. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Also microcontroller firmware dumps (raw bin, Intel HEX, ELF; Cortex-M, AVR), FPGA bitstreams, and unknown serial or fieldbus protocols from captures (UART, RS-485, SPI, I2C, CAN, Modbus) — прошивка, дамп, протокол обмена, программа Delphi/Borland. Skip REA for ordinary source-repository architecture analysis.
 metadata:
-  version: "63-local.1"
+  version: "63-local.2"
   upstream: "https://github.com/morluto/rea/tree/main/.agents/skills/reverse-engineer-anything (version 63, MIT)"
 ---
 
 <!-- Local fork: upstream v63 plus references/embedded-firmware.md, references/protocols.md
-     and scripts/crc_guess.py (Russian, added 29.11.2026). Upstream text below is unchanged
-     except the description, the two routes marked "local" and the guide list. -->
+     and scripts/crc_guess.py (Russian, added 29.11.2026), references/legacy-windows-pe.md,
+     scripts/delphi_pe.py and scripts/DumpDecompiled.java (added 09.12.2026). Upstream text
+     below is unchanged except the description, the routes marked "local" and the guide list. -->
 
 
 # REA
@@ -129,6 +130,10 @@ explicit path or endpoint and do not need it.
   tools to use where they apply.
 - ESP32-family app or bootloader image (`0xE9` magic): `inspect_artifact`
   without a provider; see the ESP section of `references/native-and-artifacts.md`.
+- 32-bit Delphi or Borland C++ program or DLL (sections `CODE`/`DATA`/`BSS`), or any
+  native target while REA and the GhidraMCP backend are unavailable (local): follow
+  [legacy Windows PE](references/legacy-windows-pe.md) — headless Ghidra dump, button →
+  command tables with `scripts/delphi_pe.py`.
 - .NET NativeAOT PE/ELF: native Ghidra analysis. Native code can yield pseudocode;
   consult the NativeAOT workflow in `references/native-and-artifacts.md` for
   optional metadata recovery and its supported host/layout boundary.
@@ -509,6 +514,8 @@ as complete while required questions remain open.
   [references/embedded-firmware.md](references/embedded-firmware.md)
 - Device protocols from captures, framing, fields and checksums
   (`scripts/crc_guess.py`) (local): [references/protocols.md](references/protocols.md)
+- Delphi / Borland C++ programs, headless Ghidra without REA (`scripts/delphi_pe.py`,
+  `scripts/DumpDecompiled.java`) (local): [references/legacy-windows-pe.md](references/legacy-windows-pe.md)
 
 ## Finish the task
 

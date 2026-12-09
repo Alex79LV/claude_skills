@@ -105,7 +105,7 @@ Claude Code сам подхватывает навыки из `~/.claude/skills`
 | `fpga-testbench` | самопроверяющий тестбенч и запуск в ModelSim ASE 13.1 без окна (PASS/FAIL) |
 | `board-pins` | сверка .qsf с портами верхнего модуля и документацией платы (DE10-Lite, DE1-SoC и др.) |
 | `logisim` | схемы Logisim-evolution (.circ): таблицы истинности, тестовые векторы, экспорт в HDL |
-| `reverse-engineer-anything` | REA: разбор бинарников, дампов прошивок, битстримов, неизвестных протоколов (форк навыка morluto/rea) |
+| `reverse-engineer-anything` | REA: разбор бинарников (в т. ч. Delphi/Borland), дампов прошивок, битстримов, неизвестных протоколов (форк навыка morluto/rea) |
 | `writing-for-agents` | как писать SKILL.md, CLAUDE.md и AGENTS.md |
 | `tutorial-part` | новая часть интерактивного учебника (py-tutorial, c-tutorial): доска WORK.md, источники, уроки, сверка вывода с текстом, проверки, коммит; скрипты вывода примеров, регистрации части (и новой части в плане), доски WORK.md, сброса ответа задачи и окружения инструментов |
 
