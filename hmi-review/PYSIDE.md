@@ -1,6 +1,6 @@
 # Подвохи PySide6 / PyQt на экранах оператора
 
-- **Снимок без показа окна.** `QT_QPA_PLATFORM=offscreen` и `widget.grab().save(...)`. На Windows без `QT_QPA_FONTDIR=C:\Windows\Fonts` текст на снимке не рисуется вовсе — пустые кнопки выглядят как ошибка вёрстки, но это шрифты.
+- **Снимок без показа окна** (offscreen, шрифты, пауза перед `grab()`) — навык `pyside-app`, шаг 3.
 - **`QSpinBox` / `QDoubleSpinBox` с `NoButtons`** схлопывает текст в узкое поле под крупным шрифтом. Для крупного ввода — `QLineEdit` с валидатором.
 - **`QScrollArea`** по умолчанию разрешает горизонтальную прокрутку: широкая карточка расширяет страницу, правый край уходит за окно. → `setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)` и перенос длинных рядов в `QGridLayout`.
 - **`resizeColumnsToContents()`** у таблицы ломает растяжение последней колонки (`setStretchLastSection`).
