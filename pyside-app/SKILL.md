@@ -69,3 +69,10 @@ $p = Start-Process .\dist\App.exe -ArgumentList @('--settings', "$env:TEMP\t.jso
 - **Снимок с мусором: белый прямоугольник поверх карточки, подписи в углу окна.** Снимок сделан до раскладки: смена темы или пересчёт меняют скрытые вкладки, а `processEvents()` не успевает их разложить. → `QTest.qWait(250)` перед `grab()`. Платформа offscreen здесь ни при чём.
 - **PDF с мелким текстом.** `QTextDocument.print_(QPdfWriter)` при `doc.setPageSize(writer.width(), writer.height())` (размер в точках 300 dpi) сжимает текст. → Размер страницы документа не задавать: `print_` сам раскладывает по странице писателя. Страница и поля — через `writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), …, QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter))`.
 - **Строки `QFormLayout.setRowVisible(i, …)` скрываются не те.** Номер строки сдвигается, если в ту же раскладку добавлена лишняя строка (выбор оси, заголовок). → Дополнительные строки — в отдельную `QFormLayout` над основной.
+- **В тесте или скрипте снимков фоновая загрузка (`threading.Thread`) не завершается.** Ожидание в цикле `QTest.qWait(100)`:
+  за 20 с поток Python не закончил работу, которой хватает 5 с (похоже, `qWait` не отпускает GIL). → Ждать поток так:
+  `while not готово: time.sleep(0.1); app.processEvents()`. Перед `grab()` `qWait` по-прежнему нужен.
+- **У `QComboBox` пропала стрелка.** Рамка или `border-radius` в QSS отключают системную отрисовку стрелки, и список похож на
+  поле ввода. → Наследник с `paintEvent`: вызвать `super().paintEvent(e)` и нарисовать уголок `drawPolyline` цветом темы.
+- **Код в `QTextBrowser` не моноширинный.** Общее правило `* { font-family: … }` перебивает шрифт у `<code>` и `<pre>`. →
+  Задавать шрифт в самом теге: `<span style='font-family:Consolas'>`.
