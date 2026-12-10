@@ -50,7 +50,7 @@ const GROUPS: { title: string; names: string[] }[] = [
   },
   {
     title: 'ПЛК и панели оператора',
-    names: ['ispsoft', 'delta-motion', 'diascreen', 'codesys', 'omron-cxp'],
+    names: ['ispsoft', 'delta-motion', 'diascreen', 'plc-reference', 'codesys', 'omron-cxp'],
   },
   { title: 'Станки и безопасность', names: ['safety-review', 'collision-review', 'hmi-review'] },
   {

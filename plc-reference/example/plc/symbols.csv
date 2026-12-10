@@ -1,0 +1,25 @@
+Class,Identifiers,Address,Type,Initial Value,Comment
+VAR,Di_S1,X0.0,BOOL,,Stop button (NC)
+VAR,Di_S2,X0.1,BOOL,,Start button
+VAR,Di_K1,X0.2,BOOL,,Control voltage
+VAR,Di_B9,X0.3,BOOL,,Guard closed
+VAR,Di_B1,X0.4,BOOL,,Clamp forward
+VAR,Di_B2,X0.5,BOOL,,Ram back
+VAR,Do_Q1,Y0.0,BOOL,,Clamp
+VAR,Do_Q2,Y0.1,BOOL,,Ram
+VAR,CmdStart,M100,BOOL,,Start
+VAR,CmdStop,M101,BOOL,,Stop
+VAR,CmdAck,M102,BOOL,,Acknowledge
+VAR,HmiLife,D100,INT,,Panel heartbeat
+VAR,SetPressT,D200,INT,,Press time
+VAR,StepNo,D300,INT,,Cycle step
+VAR,AlmNo,D301,INT,,Alarm number
+VAR,Parts,D302,INT,,Parts counter
+VAR,Tick100,,BOOL,,100 ms tick
+VAR,StopReq,,BOOL,,Stop request
+VAR,PermRun,,BOOL,,Run permission
+VAR,HmiLifePrev,,INT,,
+VAR,HmiAge,,INT,,
+VAR,PrStep,,INT,,
+VAR,StepT,,INT,,
+VAR,TmoStep,,BOOL,,

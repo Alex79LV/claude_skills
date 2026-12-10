@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Программа ПЛК</title>
+<!-- Шаблон справочника: данные подставляет scripts/build.py навыка plc-reference, описание полей — DATA.md. Внешних файлов нет — работает без интернета. -->
+<style>
+:root{color-scheme:light dark;--bg:#e7e4df;--panel:#fff;--ink:#161412;--mute:#5f5a55;--line:#c9c3bb;--acc:#c8371e;--ok:#2e6b4f;--r:12px}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:calc(var(--hh,60px) + 20px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+h2{font-size:24px;line-height:1.15;margin:0 0 6px;text-wrap:balance}h3{font-size:17px;margin:18px 0 6px}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(2.5vw,14px);display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.top h1{font-size:20px;line-height:1.1;margin:0}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav a,.chip,.btn{display:inline-flex;align-items:center;min-height:38px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);text-decoration:none;cursor:pointer;white-space:nowrap}
+nav a:hover,.chip:hover,.btn:hover{border-color:var(--ink)}
+nav a[aria-current=page],.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.search{min-height:38px;width:265px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{padding:clamp(14px,2vw,26px) max(2.5vw,14px);max-width:1760px;margin:0 auto}
+.lead{color:var(--mute);margin:0 0 14px;max-width:85ch}
+.split{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+@media(min-width:1080px){.split{grid-template-columns:minmax(0,1fr) minmax(340px,430px)}.side{position:sticky;top:calc(var(--hh,60px) + 12px);max-height:calc(100vh - var(--hh,60px) - 28px);overflow:auto}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px;overflow:auto;margin:0}
+.fig svg{display:block;margin:0 auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.k{font-size:13px;color:var(--mute);margin:12px 0 3px}.card p{margin:5px 0}.card ul,.card ol{margin:4px 0;padding-left:20px}.card li{margin:3px 0}
+code,.mono{font:13.5px/1.45 Consolas,ui-monospace,monospace}
+.sg{display:inline-block;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:1px 7px;margin:2px 2px 2px 0;cursor:pointer;font:13.5px/1.5 Consolas,ui-monospace,monospace;overflow-wrap:anywhere;text-align:left}
+.sg:hover{border-color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+a.card{color:inherit;text-decoration:none;display:block}a.card:hover,button.card:hover{border-color:var(--acc)}
+button.card{text-align:left;cursor:pointer;width:100%}
+.warn{border-left:5px solid var(--acc)}
+.node{cursor:pointer}.node rect,.node polygon{stroke:var(--line);stroke-width:1.5}.node:hover rect,.node:hover polygon{stroke:var(--ink)}
+.node.sel rect,.node.sel polygon{stroke:var(--acc);stroke-width:3.5}.node text{pointer-events:none}
+.edge{stroke:var(--mute);stroke-width:1.2;fill:none;opacity:.28}.edge.hot{stroke:var(--acc);stroke-width:2.4;opacity:1}
+.halo{paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}
+.fe{stroke:var(--mute);stroke-width:1.6;fill:none}.fl{font-size:13px;fill:var(--acc);font-weight:600}
+.shp{fill:var(--panel)}.k-start .shp,.k-end .shp{fill:var(--bg)}.k-wait .shp{fill:color-mix(in srgb,var(--acc) 14%,var(--panel));stroke:var(--acc)}
+.k-bad .shp{fill:var(--acc);stroke:var(--acc)}.k-bad text{fill:#fff!important}.k-note .shp{stroke-dasharray:5 4;fill:var(--bg)}
+table{width:100%;border-collapse:collapse;background:var(--panel)}
+.tw{border:1px solid var(--line);border-radius:var(--r);overflow:auto;background:var(--panel)}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600;background:var(--panel)}tbody tr:last-child td{border-bottom:0}
+td.num{white-space:nowrap}
+.mx td,.mx th{padding:4px;text-align:center;font-size:13px}.mx th:first-child{text-align:right;padding-right:10px}.mx th.v{writing-mode:vertical-rl;transform:rotate(180deg);height:92px}
+.mx button{min-width:34px;min-height:30px;border:1px solid transparent;border-radius:6px;cursor:pointer;background:color-mix(in srgb,var(--acc) var(--p),var(--panel))}.mx button:hover,.mx button.on{border-color:var(--ink)}
+.pre{margin:6px 0 0;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:auto;max-height:46vh;padding:8px 0}
+.pre div{display:flex;white-space:pre;font:12.5px/1.5 Consolas,ui-monospace,monospace;padding-right:12px}.pre i{flex:0 0 48px;text-align:right;padding-right:10px;color:var(--mute);font-style:normal;user-select:none}
+.pre .c{color:var(--ok)}.pre .hl{background:color-mix(in srgb,var(--acc) 20%,transparent)}.pre b{font-weight:400;border-bottom:1px dotted var(--mute);cursor:pointer}.pre b:hover{color:var(--acc)}
+.cg{border-collapse:separate;border-spacing:0;font-size:12.5px;width:auto}.cg td,.cg th{padding:0;border-bottom:1px solid var(--line)}
+.cg th:first-child{position:sticky;left:0;z-index:2;padding:3px 10px;min-width:210px;border-right:1px solid var(--line);font-size:13px;color:var(--ink);font-weight:500;white-space:nowrap}
+.cg thead th{text-align:center}.cg thead button{width:30px;height:30px;border:0;background:none;cursor:pointer;font-size:12px}.cg thead button:hover,.cg .cur{background:var(--ink);color:var(--bg)}
+.cg td{width:30px;min-width:30px;height:24px}.cg td.p0{border-left:2px solid var(--mute)}.cg td u{display:block;height:15px;margin:0 1px;border-radius:3px;text-decoration:none}
+.cg .f{background:var(--acc)}.cg .b{background:color-mix(in srgb,var(--mute) 55%,var(--panel))}.cg .x{background:repeating-linear-gradient(45deg,var(--acc) 0 4px,var(--panel) 4px 7px)}.cg .o{background:var(--ok)}
+.lg{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;margin:10px 0;color:var(--mute)}.lg u{display:inline-block;width:26px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+.mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.mod{padding:0;overflow:hidden}.mod h3{margin:0;padding:9px 12px;background:var(--ink);color:var(--bg);font-size:15px}.mod h3 small{display:block;font-weight:400;opacity:.8}
+.ch{display:grid;grid-template-columns:22px 58px minmax(0,1fr);gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;padding:5px 10px;cursor:pointer;font-size:14px;line-height:1.3}
+.ch:hover,.ch.sel{background:var(--bg)}.ch.sel{box-shadow:inset 4px 0 var(--acc)}.ch .led{width:15px;height:15px;border-radius:50%;border:2px solid var(--mute)}.ch.on .led{background:var(--ok);border-color:var(--ok)}
+.ch.res{color:var(--mute)}.ch.nop .led{border-style:dashed;border-color:var(--acc)}
+.pr{display:inline-block;min-width:34px;text-align:center;border-radius:999px;padding:0 8px;font-size:13px;font-weight:600}.pr1{background:var(--acc);color:#fff}.pr2{background:var(--ink);color:var(--bg)}.pr3{border:1px solid var(--line)}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20;padding:16px}.ov.on{display:flex;align-items:center;justify-content:center}.ov.right.on{justify-content:flex-end;align-items:stretch;padding:0}
+.dlg{background:var(--panel);border-radius:16px;padding:18px;max-width:760px;width:100%;max-height:90vh;overflow:auto}.right .dlg{border-radius:16px 0 0 16px;max-height:none;max-width:680px}
+.pres{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:12px 0}
+.psw{border-radius:12px;border:2px solid var(--line);padding:10px;cursor:pointer;text-align:left}.psw[aria-pressed=true]{border-color:var(--acc)}.psw span{display:flex;gap:4px;margin-top:6px}.psw i{width:22px;height:14px;border-radius:4px}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 9px;font-size:13px;margin:2px 3px 2px 0}.empty{color:var(--mute);padding:14px}
+.wide{min-width:900px}
+@media(max-width:700px){html{scroll-padding-top:0}.top{position:static}.tools{margin-left:0}.search{width:100%}table.wide{font-size:13.5px}}
+@media print{.top,.chips,.side{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="ttl"></h1><nav id="nav"></nav>
+  <div class="tools"><input class="search" id="q" type="search"><button class="btn" id="bLang" type="button"></button><button class="btn" id="bTheme" type="button"></button><button class="btn" id="bLook" type="button"></button></div>
+</header>
+<main id="main"></main>
+<div class="ov right" id="ovS"><div class="dlg" role="dialog" aria-modal="true" id="dlgS"></div></div>
+<div class="ov" id="ovL"><div class="dlg" role="dialog" aria-modal="true" id="dlgL"></div></div>
+<script>
+{
+const D=/*DATA*/null;
+const PRE=[['stone','Камень','Stone',0,'#e7e4df','#ffffff','#161412','#5f5a55','#c9c3bb','#c8371e'],['paper','Бумага','Paper',0,'#f4efe4','#fffdf7','#2a2520','#6b6257','#d9cfbf','#9a4a17'],
+ ['sol-l','Solarized Light','Solarized Light',0,'#fdf6e3','#fffbef','#073642','#586e75','#d6cfb8','#cb4b16'],['gh-l','GitHub Light','GitHub Light',0,'#f6f8fa','#ffffff','#1f2328','#59636e','#d1d9e0','#0969da'],
+ ['print','Чертёж','Blueprint',0,'#eef3f8','#ffffff','#0f2238','#4d6177','#c3d0de','#c2410c'],['night','Тёмная','Dark',1,'#171513','#221f1c','#ece7e1','#a39b92','#3a3530','#e0583c'],
+ ['graph','Графит','Graphite',1,'#1c1f23','#262a30','#e6e8eb','#9aa3ad','#3a4049','#d9702f'],['nord','Nord','Nord',1,'#2e3440','#3b4252','#eceff4','#b3bccb','#4c566a','#bf616a'],
+ ['drac','Dracula','Dracula',1,'#282a36','#343746','#f8f8f2','#b6b9c9','#4a4d60','#d6409f'],['one','One Dark','One Dark',1,'#282c34','#31363f','#dcdfe4','#9da5b4','#454b56','#d19a66'],['sol-d','Solarized Dark','Solarized Dark',1,'#002b36','#073642','#eee8d5','#93a1a1','#1c4a55','#cb4b16']];
+const GC=[{core:'#2f4b6e',seq:'#8a4b12',act:'#2e6b4f',ext:'#4d4a47'},{core:'#4a75a8',seq:'#a8612a',act:'#3d8767',ext:'#6a655f'}];
+// --- надписи интерфейса
+const UI={nav:[['Обзор','Overview'],['Зависимости','Dependencies'],['Блоки','Blocks'],['Алгоритмы','Algorithms'],['Входы и выходы','Inputs and outputs'],['Обмен с панелью','Panel exchange'],['Справочник','Reference']],
+ q:['Поиск: сигнал, адрес, слово','Search: signal, address, word'],dark:['Тёмная','Dark'],light:['Светлая','Light'],look:['Оформление','Appearance'],close:['Закрыть','Close'],none:['Ничего не найдено','Nothing found'],
+ rd:['Читают','Read by'],wr:['Пишут','Written by'],code:['Код','Code'],line:['строки','lines'],addr:['Адрес','Address'],type:['Тип','Type'],lim:['Пределы','Limits'],unit:['Единица','Unit'],scr:['Экраны','Screens'],
+ from:['Получает от','Gets from'],to:['Отдаёт','Gives to'],next:['Дальше, когда','Next when'],on:['Включено на этом шаге','On in this step'],chg:['Изменилось','Changed'],test:['Проверка','Test'],orig:['Исходная программа','Original program'],
+ does:['Что делает','What it does'],secs:['Разделы кода','Code sections'],flows:['Блок-схемы','Flowcharts'],alms:['Ставит аварии','Raises alarms'],ord:['Место в скане','Place in the scan'],map:['На карте зависимостей','On the dependency map'],insts:['экземпляров','instances'],
+ step:['шаг','step'],more:['ещё','more'],open:['Открыть','Open']};
+const st=(k,d)=>{try{return localStorage.getItem('plcref.'+D.cfg.key+'.'+k)||d}catch(e){return d}},sv=(k,v)=>{try{localStorage.setItem('plcref.'+D.cfg.key+'.'+k,v)}catch(e){}};
+let L=st('lang','ru')==='en'?1:0,P=st('pre','stone'),DEP=D.blocks[0].id,MX=false,CELL=null,IOS=D.stations[0]?.id,IOSEL='',IOSTEP='',EXB='',CH=D.cfg.station,RT='';
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const u=k=>UI[k][L],t=a=>a?a[L]||a[0]||'':'',tr=(a,b)=>L?b:a;
+const pre=()=>PRE.find(p=>p[0]===P)||PRE[0],dark=()=>pre()[3]===1;
+const desc=n=>{const s=D.sig[n];return s?(L?(s.en||s.ru):(s.ru||s.en))||'':''};
+const sg=(n,txt)=>D.sig[n]?`<button class="sg" type="button" data-s="${n}" title="${esc(desc(n))}">${esc(txt||n)}</button>`:`<span class="sg" style="cursor:default">${esc(txt||n)}</span>`;
+const nm=id=>D.cfg.ext[id]?t(D.cfg.ext[id].t):id,stn=id=>t(D.stations.find(x=>x.id===id)?.t),MAIN=D.cfg.main;
+const DIRN={in:['Панель → ПЛК','Panel → PLC'],out:['ПЛК → Панель','PLC → Panel'],int:['Внутри ПЛК','Inside the PLC']};
+const btnLink=(h,x)=>`<a class="chip" href="#${h}">${esc(x)}</a>`;
+// --- код: комментарии (многострочные) считаются один раз на файл
+const CM={};
+function comm(p){if(!CM[p]){let d=false;CM[p]=D.code[p].map(l=>{const a=[];let i=0,s=0;while(i<l.length){if(!d&&l.startsWith('(*',i)){if(i>s)a.push([0,l.slice(s,i)]);s=i;d=true;i+=2}else if(d&&l.startsWith('*)',i)){i+=2;a.push([1,l.slice(s,i)]);s=i;d=false}else i++}if(s<l.length||!a.length)a.push([d?1:0,l.slice(s)]);return a})}return CM[p]}
+function codeBox(p,a,b,hl){const C=comm(p);let h='';for(let i=a;i<=Math.min(b,C.length);i++)h+=`<div class="${hl&&hl.includes(i)?'hl':''}"><i>${i}</i><span>${C[i-1].map(([c,x])=>c?`<span class="c">${esc(x)}</span>`:esc(x).replace(/\b[A-Za-z_]\w*/g,w=>D.sig[w]?`<b data-s="${w}">${w}</b>`:w)).join('')}</span></div>`;return`<div class="pre" tabindex="0">${h}</div>`}
+const codeRef=c=>c?`<div class="k">${u('code')}: ${c[0]}.st, ${u('line')} ${c[1]}–${c[2]}</div>${codeBox(c[0],c[1],c[2])}`:'';
+// --- карточка сигнала
+function openSig(n){const s=D.sig[n];if(!s)return;const io=D.ios.find(x=>x.n===n);
+ const wl=(o,own)=>{const e=Object.entries(o);return e.length?e.map(([p,ls])=>`<details ${e.length===1&&ls.length<4?'open':''}><summary><strong>${p}</strong> — ${u('line')} ${ls.join(', ')}</summary>${ls.slice(0,6).map(l=>codeBox(p,Math.max(1,l-1),l+1,[l])).join('')}</details>`).join(''):`<p>${own}</p>`};
+ const X=D.cfg.ext,M=X.Machine&&t(X.Machine.t),Q=X.Panel&&t(X.Panel.t),ext=s.k==='io'?(s.o?[null,M]:[M,'—']):s.k==='ex'?(s.d==='in'?[Q,null]:s.d==='out'?[null,Q]:[null,null]):[null,null];
+ let h=`<button class="btn" data-x style="float:right" type="button">${u('close')}</button><h2 class="mono" style="font-size:22px">${n}</h2><p>${esc(desc(n))}</p>`;
+ if(s.n)h+=`<p>${esc(t(s.n))}</p>`;
+ h+=`<p>${s.a?`<span class="tag">${u('addr')} ${esc(s.a)}</span>`:`<span class="tag">${tr('адрес назначает ISPSoft','address assigned by ISPSoft')}</span>`}<span class="tag">${esc(s.t)}</span>${s.u?`<span class="tag">${esc(s.u)}</span>`:''}${s.lo!=null?`<span class="tag">${u('lim')} ${s.lo}…${s.hi}</span>`:''}${s.s?`<span class="tag">${u('scr')}: ${esc(s.s)}</span>`:''}</p>`;
+ if(s.b)h+=`<p>${btnLink('ex/'+s.b,t(D.ex.find(b=>b.k===s.b).t))}</p>`;if(io)h+=`<p>${btnLink('io/'+io.st+'/'+io.a,stn(io.st)+' · '+io.a)}</p>`+(io.x?`<p>${esc(t(io.x))}</p>`:'');
+ const onlyReset=s.k==='ex'&&s.d==='in'&&Object.keys(s.w).length;
+ h+=`<h3>${u('wr')}</h3>${ext[0]?`<p><strong>${ext[0]}</strong></p>`:''}${onlyReset?`<p class="lead" style="margin:0">${tr('В ПЛК — сброс команды, значение по умолчанию или поправка:','In the PLC - command reset, default value or correction:')}</p>`:''}${ext[0]&&!Object.keys(s.w).length?'':wl(s.w,tr('Никто: постоянное значение или опция','Nobody: constant value or option'))}`;
+ h+=`<h3>${u('rd')}</h3>${ext[1]&&ext[1]!=='—'?`<p><strong>${ext[1]}</strong></p>`:''}${ext[1]&&ext[1]!=='—'&&!Object.keys(s.r).length?'':wl(s.r,tr('Программа ПЛК не читает','The PLC program does not read it'))}`;
+ $('dlgS').innerHTML=h;$('ovS').classList.add('on');$('dlgS').scrollTop=0;$('dlgS').querySelector('[data-x]').focus()}
+// --- обзор
+function vHome(){const c=D.cfg,ne=Object.values(D.sig).filter(s=>s.k==='ex').length,card=(h,a,b)=>`<a class="card" href="#${h}"><strong>${a}</strong><p>${b}</p></a>`;
+ return`<h2>${esc(t(c.head))}</h2><p class="lead">${esc(t(c.lead))}</p><div class="grid">${[card('deps',u0(1),tr('Какой блок кому что передаёт. Карта и матрица.','Which block gives what to whom. Map and matrix.')),card('blocks',u0(2),`${tr('Программ','Programs')}: ${D.blocks.length}, ${tr('функциональных блоков','function blocks')}: ${D.fbs.length}. ${tr('Что делают, из чего состоят, код.','What they do, sections, code.')}`),card('flow/'+D.order[0],u0(3),`${tr('Блок-схем','Flowcharts')}: ${Object.keys(D.charts).length}.${Object.keys(D.trace).length?' '+tr('И циклограмма.','And the cyclogram.'):''}`),D.ios.length?card('io/'+D.stations[0].id,u0(4),`${tr('Каналов','Channels')}: ${D.ios.filter(i=>i.n).length}. ${tr('Адрес, назначение, авария.','Address, purpose, alarm.')}`):'',ne?card('ex',u0(5),`${tr('Переменных','Variables')}: ${ne}. ${tr('Адрес, кто пишет, пределы.','Address, who writes, limits.')}`):'',Object.keys(REFS()).length?card('ref/'+Object.keys(REFS())[0],u0(6),Object.values(REFS()).map(t).join(', ')):''].join('')}</div>
+ ${D.find.length?`<a class="card warn" href="#ref/find"><strong>${tr('Найдено расхождений','Differences found')}: ${D.find.length}</strong><p>${tr('Места, где программа ведёт себя не так, как исходная или описанная.','Places where the program differs from the original or described one.')}</p></a>`:''}
+ <h3>${tr('Порядок в одном скане','Order in one scan')}</h3><p class="lead">${tr('ПЛК выполняет блоки сверху вниз, снова и снова.','The PLC runs the blocks from top to bottom, again and again.')}</p>
+ <div class="tw"><table>${D.blocks.map(b=>`<tr><td class="num"><strong>${b.ord}</strong></td><td class="num"><a href="#blocks/${b.id}"><strong>${b.id}</strong></a></td><td>${esc(t(b.s))}</td><td style="color:var(--mute)">${esc(t(b.why))}</td></tr>`).join('')}</table></div>`}
+const u0=i=>UI.nav[i][L];
+// --- зависимости
+const NW=150,NH=48;
+const gnodes=()=>[...D.blocks.map(b=>({id:b.id,x:b.x,y:b.y,g:b.g})),...Object.entries(D.cfg.ext).map(([id,e])=>({id,x:e.x,y:e.y,g:'ext'}))];
+function vDeps(a){if(a[0])DEP=a[0];
+ return`<h2>${tr('Карта зависимостей','Dependency map')}</h2><p class="lead">${MX?tr('Строка передаёт, столбец получает. Число — сколько сигналов. Щёлкните ячейку.','The row gives, the column receives. The number is the count of signals. Click a cell.'):tr('Щёлкните блок: подсветятся его связи. Число на линии — сколько сигналов идёт по стрелке. Справа — сами сигналы, каждый открывается со строками кода.','Click a block to highlight its links. The number on a line is the count of signals in that direction. The signals are listed on the right, each opens with code lines.')}</p>
+ <div class="chips"><button class="chip" data-mx="0" aria-pressed="${!MX}" type="button">${tr('Схема','Diagram')}</button><button class="chip" data-mx="1" aria-pressed="${MX}" type="button">${tr('Матрица','Matrix')}</button>${MX?'':`<span class="lg" style="margin:0 0 0 10px;align-items:center">${[['core',tr('ядро: питание, аварии, панель','core: power, alarms, panel')],['seq',tr('последовательности','sequences')],['act',tr('исполнение','execution')]].map(c=>`<span><u style="background:${GC[+dark()][c[0]]}"></u>${c[1]}</span>`).join('')}</span>`}</div>
+ <div class="split"><div>${MX?matrix():graph()}</div><aside class="card side">${MX?cellInfo():depInfo(DEP)}</aside></div>`}
+function graph(){const ns=gnodes(),by=Object.fromEntries(ns.map(n=>[n.id,n])),g=GC[+dark()];const cnt=Object.fromEntries(D.links.map(l=>[l[0]+'>'+l[1],l[2].length]));let h='',lab='';
+ for(const[a,b,s]of D.links){const A=by[a],B=by[b],two=cnt[b+'>'+a]?8:0,hot=a===DEP||b===DEP,dx=B.x-A.x,dy=B.y-A.y,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len,nx=-uy*two,ny=ux*two;
+  const mid=ns.some(n=>n.id!==a&&n.id!==b&&(()=>{const q=((n.x-A.x)*ux+(n.y-A.y)*uy);return q>40&&q<len-40&&Math.abs((n.x-A.x)*uy-(n.y-A.y)*ux)<34})());
+  const bow=mid?(dx>0||dx===0&&dy>0?-1:1)*(Math.abs(dx)>Math.abs(dy)?70:105):0,cx=(A.x+B.x)/2-uy*bow,cy=(A.y+B.y)/2+ux*bow;
+  const cut=(N,tx,ty)=>{const l=Math.hypot(tx-N.x,ty-N.y),vx=(tx-N.x)/l,vy=(ty-N.y)/l,k=Math.min(Math.abs(vx)>1e-6?NW/2/Math.abs(vx):1e9,Math.abs(vy)>1e-6?NH/2/Math.abs(vy):1e9)+5;return[N.x+vx*k+nx,N.y+vy*k+ny]};
+  const[x1,y1]=cut(A,cx,cy),[x2,y2]=cut(B,cx,cy);
+  h+=`<path class="edge${hot?' hot':''}" d="M${x1} ${y1}Q${cx+nx} ${cy+ny} ${x2} ${y2}" marker-end="url(#m${hot?1:0})"/>`;
+  if(hot){const k=mid?(a===DEP?.42:.58):a===DEP?.35:.65,x=(1-k)**2*x1+2*k*(1-k)*(cx+nx)+k*k*x2,y=(1-k)**2*y1+2*k*(1-k)*(cy+ny)+k*k*y2;lab+=`<text class="halo" x="${x}" y="${y+5}" text-anchor="middle" style="font-size:15px;font-weight:700;fill:var(--acc)">${s.length}</text>`}}
+ const nd=ns.map(n=>`<g class="node${n.id===DEP?' sel':''}" data-dep="${n.id}" tabindex="0" role="button" aria-label="${esc(nm(n.id))}"><rect x="${n.x-NW/2}" y="${n.y-NH/2}" width="${NW}" height="${NH}" rx="12" style="fill:${g[n.g]}"/>${wrap(nm(n.id),17).map((x,i,a)=>`<text x="${n.x}" y="${n.y+6+(i-(a.length-1)/2)*18}" text-anchor="middle" style="fill:#fff;font-size:${a.length>1?14:16}px;font-weight:600">${esc(x)}</text>`).join('')}</g>`).join('');
+ return`<figure class="fig"><svg viewBox="${Math.min(...ns.map(n=>n.x))-NW/2-15} ${Math.min(...ns.map(n=>n.y))-NH/2-15} ${Math.max(...ns.map(n=>n.x))-Math.min(...ns.map(n=>n.x))+NW+30} ${Math.max(...ns.map(n=>n.y))-Math.min(...ns.map(n=>n.y))+NH+30}" width="100%" style="min-width:680px" role="img" aria-label="${tr('Карта зависимостей блоков','Block dependency map')}"><defs>${[0,1].map(i=>`<marker id="m${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--${i?'acc':'mute'})"/></marker>`).join('')}</defs>${h}${nd}${lab}</svg></figure>`}
+function sigList(ns,max=10){const s=[...ns].sort();return s.slice(0,max).map(n=>sg(n)).join('')+(s.length>max?`<details style="display:inline"><summary style="display:inline-block;cursor:pointer;color:var(--acc)">${u('more')} ${s.length-max}</summary>${s.slice(max).map(n=>sg(n)).join('')}</details>`:'')}
+function depInfo(id){const b=D.blocks.find(x=>x.id===id),inn=D.links.filter(l=>l[1]===id).sort((a,b)=>b[2].length-a[2].length),out=D.links.filter(l=>l[0]===id).sort((a,b)=>b[2].length-a[2].length);
+ const li=(ls,i)=>ls.map(l=>`<div class="k"><a href="#deps/${l[i]}" style="color:var(--ink)"><strong>${esc(nm(l[i]))}</strong></a> · ${l[2].length}</div><div>${sigList(l[2])}</div>`).join('');
+ return`<h2>${esc(nm(id))}</h2>${b?`<p>${esc(t(b.s))}.</p><p>${btnLink('blocks/'+id,u('open')+': '+id)}</p>`:`<p>${esc(t(D.cfg.ext[id]?.d))}</p>`}<h3>← ${u('from')}</h3>${li(inn,0)}<h3>→ ${u('to')}</h3>${li(out,1)}`}
+function matrix(){const ids=[...D.blocks.map(b=>b.id),...Object.keys(D.cfg.ext)],m=Object.fromEntries(D.links.map(l=>[l[0]+'>'+l[1],l[2].length]));
+ return`<div class="tw"><table class="mx"><thead><tr><th></th>${ids.map(i=>`<th class="v">${esc(nm(i).split(':')[0])}</th>`).join('')}</tr></thead><tbody>${ids.map(a=>`<tr><th>${esc(nm(a).split(':')[0])}</th>${ids.map(b=>{const n=m[a+'>'+b];return`<td>${n?`<button type="button" data-cell="${a}>${b}" class="${CELL&&CELL[0]===a&&CELL[1]===b?'on':''}" style="--p:${Math.min(60,8+Math.sqrt(n)*6)}%" aria-label="${a} → ${b}: ${n}">${n}</button>`:a===b?'·':''}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>`}
+function cellInfo(){if(!CELL)return`<p class="empty">${tr('Выберите ячейку матрицы.','Select a matrix cell.')}</p>`;const l=D.links.find(x=>x[0]===CELL[0]&&x[1]===CELL[1]);return`<h2>${esc(nm(l[0]))} → ${esc(nm(l[1]))}</h2>${l[2].map(n=>`<p>${sg(n)} ${esc(desc(n))}</p>`).join('')}`}
+// --- блоки
+function vBlocks(a){const id=a[0]||D.blocks[0].id,b=D.blocks.find(x=>x.id===id),f=D.fbs.find(x=>x.id===id);
+ const list=`<div class="chips">${D.blocks.map(x=>`<a class="chip" href="#blocks/${x.id}" ${x.id===id?'aria-pressed="true" role="button"':''}>${x.ord}&nbsp;&nbsp;${x.id}</a>`).join('')}</div><div class="chips">${D.fbs.map(x=>`<a class="chip" href="#blocks/${x.id}" ${x.id===id?'aria-pressed="true" role="button"':''}>${x.id}</a>`).join('')}</div>`;
+ let h=`<h2>${tr('Состав программы','Program structure')}</h2><p class="lead">${tr('Программы выполняются каждый скан по номерам. Функциональные блоки (FB) — «чертежи», по которым созданы одинаковые узлы.','Programs run every scan in numeric order. Function blocks (FB) are templates for identical units.')}</p>${list}`;
+ const fl=x=>x.map(k=>btnLink('flow/'+k,t(D.charts[k].t))).join(' ');
+ if(b){const io=s=>D.links.filter(l=>l[s]===id);
+  h+=`<div class="split"><div class="card"><h2>${id}</h2><p>${esc(t(b.s))}.</p><h3>${u('does')}</h3><ol>${(b.do[L]||b.do[0]).map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${b.fb.length?`<h3>${tr('Вызывает','Calls')}</h3>${b.fb.map(x=>{const q=D.fbs.find(y=>y.id===x);return`<p>${btnLink('blocks/'+x,x)} ${q.cnt} ${u('insts')} — ${esc(t(q.s))}</p>`}).join('')}`:''}<h3>${u('flows')}</h3><div class="chips">${fl(b.flow)}</div>
+  ${b.alm.length?`<h3>${u('alms')}</h3><p>${b.alm.map(n=>{const q=D.alarms.find(x=>x.n===n);return q?`<a class="tag" style="color:inherit" href="#ref/alarms/${n}" title="${esc(t(q.t))}">${n}</a>`:`<span class="tag">${n}</span>`}).join('')}</p>`:''}
+  <h3>${u('secs')}</h3><div>${b.sec.map((s,i)=>{const e=b.sec[i+1]?b.sec[i+1][2]-1:b.n;return`<details><summary>${esc(s[0])}. ${esc(s[1])}</summary>${codeBox(id,s[2],e)}</details>`}).join('')}<details><summary><strong>${tr('Весь файл','Whole file')} ${id}.st</strong> — ${b.n} ${u('line')}</summary><div data-full="${id}"></div></details></div></div>
+  <aside class="card side"><div class="k">${u('ord')}</div><p><strong>${b.ord}</strong> — ${esc(t(b.why))}</p>${b.src?`<div class="k">${u('orig')}</div><p>${esc(b.src)}</p>`:''}${b.test?`<div class="k">${u('test')}</div><p><code>${esc(b.test)}</code></p>`:''}<p>${btnLink('deps/'+id,u('map'))}</p><h3>← ${u('from')}</h3>${io(1).map(l=>`<div class="k">${esc(nm(l[0]))} · ${l[2].length}</div>${sigList(l[2],6)}`).join('')}<h3>→ ${u('to')}</h3>${io(0).map(l=>`<div class="k">${esc(nm(l[1]))} · ${l[2].length}</div>${sigList(l[2],6)}`).join('')}</aside></div>`}
+ else if(f){h+=`<div class="split"><div class="card"><h2>${id}</h2><p>${esc(t(f.s))}. ${f.cnt} ${u('insts')}, ${tr('вызывает','called by')} ${btnLink('blocks/'+f.pou,f.pou)}</p><p>${esc(t(f.d))}</p><h3>${u('flows')}</h3><div class="chips">${fl(f.flow)}</div><h3>${u('code')}</h3><details open><summary>${id}.st — ${f.n} ${u('line')}</summary><div data-full="${id}"></div></details></div><aside class="card side"><p>${tr('Функциональный блок не видит сигналы программы напрямую: всё, что ему нужно, передаёт','A function block does not see the program signals directly: everything it needs is passed by')} ${f.pou}.</p></aside></div>`}
+ return h}
+// --- блок-схемы
+const wrap=(s,n)=>{const o=[];let c='';for(const w of String(s).split(' ')){if(c&&(c+' '+w).length>n){o.push(c);c=w}else c=c?c+' '+w:w}if(c)o.push(c);return o};
+const row0=(k,s)=>(D.trace[k]||[]).find(r=>r.step===s);
+const OUTS={};D.stations.forEach(q=>OUTS[q.id]=new Set(D.ios.filter(i=>i.st===q.id&&i.n).map(i=>i.n)));
+// станции одного узла сравнивать нельзя: в изменениях шага — станция h и общие (cfg.common)
+const seen=h=>n=>OUTS[h]?.has(n)||D.cfg.common.some(c=>OUTS[c]?.has(n));
+function delta(k,s,h){const T=D.trace[k]||[],i=T.findIndex(r=>r.step===s);if(i<0)return null;const a=new Set((T[i-1]?.on||[]).filter(seen(h))),b=new Set(T[i].on.filter(seen(h)));return{on:[...b].filter(x=>!a.has(x)),off:[...a].filter(x=>!b.has(x)),all:[...b]}}
+const bare=n=>desc(n).replace(/^[A-Z]+[0-9][A-Za-z0-9_]* /,''),SHORT=new RegExp(D.cfg.strip||'^$'),short=n=>n.replace(SHORT,'');
+function flowSvg(key,sel){const c=D.charts[key],big=!!c.big,hm=!!c.wide,w=big?430:260,hh=big?54:60,cw=big?430:330,rh=big?84:98,maxc=Math.max(...c.n.map(n=>n.c)),maxr=Math.max(...c.n.map(n=>n.r));
+ const by=Object.fromEntries(c.n.map(n=>[n.id,n])),at={};c.n.forEach(n=>at[n.c+','+n.r]=n);let rl=0,ll=0;const by0=id=>c.n.find(n=>n.id===id),lbl=(back)=>c.e.some(([a,b,x])=>{const A=by0(a),B=by0(b);return x&&A&&B&&A.c===B.c&&(back?B.r<A.r&&A.c===0:B.r>A.r+1)});const left=big?205:lbl(1)?240:80,X=n=>left+n.c*cw+w/2,Y=n=>24+n.r*rh+hh/2;const right=big?470:lbl(0)?230:70;
+ let e='',lb='';const sl={};const free=(col,r1,r2)=>{for(let r=r1+1;r<r2;r++)if(at[col+','+r])return false;return true};
+ for(const[a,b,ru,en]of c.e){const A=by[a],B=by[b];if(!A||!B)continue;const ax=X(A),ay=Y(A),bx=X(B),by_=Y(B);let d,lx,ly,an='start';
+  if(A.c===B.c&&B.r===A.r+1||A.c===B.c&&B.r>A.r&&free(A.c,A.r,B.r)){d=`M${ax} ${ay+hh/2}V${by_-hh/2-4}`;lx=ax+8;ly=ay+hh/2+16}
+  else if(A.c===B.c&&B.r>A.r){const o=w/2+16+(rl++%3)*12;d=`M${ax+w/2} ${ay+8}H${ax+o}V${by_-8}H${bx+w/2+4}`;lx=ax+w/2+6;ly=ay+2}
+  else if(A.c===B.c){const o=w/2+16+(ll++%4)*12;d=`M${ax-w/2} ${ay}H${ax-o}V${by_}H${bx-w/2-4}`;lx=ax-w/2-4;ly=ay+(big?-4+(sl[a]=(sl[a]||0)+1)*17-8:0);an='end';if(big)lx-=3;if(!big){lx=ax-o-6;ly=(ay+by_)/2}}
+  else if(A.r===B.r){const s=bx>ax?1:-1;d=`M${ax+s*w/2} ${ay}H${bx-s*(w/2+4)}`;lx=(ax+s*w/2+bx-s*w/2)/2;ly=ay-7;an='middle'}
+  else if(B.r>A.r){const s=bx>ax?1:-1;if(free(B.c,A.r,B.r)){const my=ay+hh/2+14;d=`M${ax+s*18} ${ay+hh/2}V${my}H${bx}V${by_-hh/2-4}`;lx=bx+6;ly=by_-hh/2-10}else if(free(A.c,A.r,B.r)){const my=by_-hh/2-18;d=`M${ax} ${ay+hh/2}V${my}H${bx-s*20}V${by_-hh/2-4}`;lx=ax+6;ly=ay+hh/2+16}else{const gx=bx-s*(w/2+16);d=`M${ax+s*w/2} ${ay+10}H${gx}V${by_}H${bx-s*(w/2+4)}`;lx=ax+s*(w/2+6);ly=ay+4;an=s>0?'start':'end'}}
+  else{const s=bx>ax?1:-1,gx=bx-s*(w/2+22);d=`M${ax+s*w/2} ${ay-10}H${gx}V${by_+10}H${bx-s*(w/2+4)}`;lx=ax+s*(w/2+6);ly=ay-15;an=s>0?'start':'end'}
+  e+=`<path class="fe" d="${d}" marker-end="url(#fa)"/>`;const tx=L?en:ru;if(tx)lb+=wrap(tx,big?22:A.r===B.r?10:26).map((q,i)=>`<text class="fl halo" x="${lx}" y="${ly+i*15}" text-anchor="${an}">${esc(q)}</text>`).join('')}
+ let band='';if(c.ph)for(const[p,ru,en]of c.ph){const ns=c.n.filter(n=>n.ph===p),y=Y(ns[0])-hh/2-10,y2=Y(ns[ns.length-1])+hh/2+10;band+=`<rect x="6" y="${y}" width="${left+cw+right-12}" height="${y2-y}" rx="14" style="fill:var(--bg);opacity:.55"/>${wrap(L?en:ru,13).map((q,i)=>`<text x="18" y="${y+24+i*19}" style="font-size:15px;font-weight:700;fill:var(--mute)">${esc(q)}</text>`).join('')}`}
+ let nd='';for(const n of c.n){const x=X(n)-w/2,y=Y(n)-hh/2,ls=wrap(t(n.t),big?48:31).slice(0,3),sub=big&&n.nx?'→ '+t(n.nx):'';const tot=ls.length+(sub?1:0);
+  const s=n.k==='dec'?`<polygon class="shp" points="${x+16},${y} ${x+w-16},${y} ${x+w},${y+hh/2} ${x+w-16},${y+hh} ${x+16},${y+hh} ${x},${y+hh/2}"/>`:`<rect class="shp" x="${x}" y="${y}" width="${w}" height="${hh}" rx="${n.k==='start'||n.k==='end'?26:10}"/>`;
+  nd+=`<g class="node k-${n.k}${n.id===sel?' sel':''}" id="n-${n.id}" data-n="${n.id}" tabindex="0" role="button" aria-label="${esc(t(n.t))}">${s}${ls.map((q,i)=>`<text x="${X(n)}" y="${Y(n)+5+(i-(tot-1)/2)*18}" text-anchor="middle" style="font-size:15px;fill:var(--ink);font-weight:${n.nx?600:500}">${esc(q)}</text>`).join('')}${sub?`<text x="${X(n)}" y="${Y(n)+5+(tot-1-(tot-1)/2)*18}" text-anchor="middle" style="font-size:13px;fill:var(--mute)">${esc(sub.length>62?sub.slice(0,60)+'…':sub)}</text>`:''}</g>`;
+  if(big){const q=delta(key,n.step,D.cfg.station);if(q){const f=(a,s,cl)=>a.length?`<tspan style="fill:var(--${cl})">${s} ${a.slice(0,7).map(short).join(', ')}${a.length>7?'…':''}</tspan>`:'';const on=f(q.on,'+','ok'),of=f(q.off,'−','mute');if(on)nd+=`<text x="${left+cw+64}" y="${Y(n)+(of?-3:5)}" style="font-size:13.5px;font-weight:600">${on}</text>`;if(of)nd+=`<text x="${left+cw+64}" y="${Y(n)+(on?15:5)}" style="font-size:13.5px">${of}</text>`}}}
+ const W=left+maxc*cw+w+right,H=24+(maxr+1)*rh;return`<figure class="fig"><svg viewBox="0 0 ${W} ${H}" width="${W}" style="max-width:${big||hm?'none':'100%'};${big?'width:min(100%,1050px);height:auto;min-width:760px':hm?'width:100%;height:auto;min-width:1000px':`height:auto;min-width:${Math.min(W,620)}px`}" role="img" aria-label="${esc(t(c.t))}"><defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--mute)"/></marker></defs>${band}${e}${nd}${lb}</svg></figure>`}
+function nodeInfo(key,id){const c=D.charts[key],n=c.n.find(x=>x.id===id)||c.n[0];let h=`<h2>${esc(t(n.t))}</h2>${t(n.d)?`<p>${esc(t(n.d))}</p>`:''}`;if(n.nx)h+=`<div class="k">${u('next')}</div><p><strong>${esc(t(n.nx))}</strong></p>`;
+ if(n.go)h+=`<p><a class="chip" href="#flow/${n.go}">${u('open')}: ${tr('шаги этапа','steps of the stage')}</a></p>`;
+ const k=n.step!=null&&D.trace[key]?key:'',s=n.step;if(k){const q=delta(k,s,D.cfg.station),r=row0(k,s);if(q){if(q.on.length||q.off.length)h+=`<div class="k">${u('chg')}</div><div>${q.on.map(x=>sg(x,'+ '+short(x)+' '+bare(x))).join('')}${q.off.map(x=>sg(x,'− '+short(x)+' '+bare(x))).join('')}</div>`;h+=`<details><summary class="k" style="cursor:pointer">${u('on')}: ${q.all.length}</summary>${q.all.map(x=>sg(x,short(x)+' '+bare(x))).join('')}</details>`;
+   const f=(r.flags||[]).map(x=>t(D.cfg.flags[x]));if(r.note)f.push(t(r.note));h+=`<p>${f.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</p>`}
+  else h+=`<p class="lead">${tr('В записанном прогоне этого шага не было: он нужен только в особых случаях.','This step was not in the recorded run: it is used only in special cases.')}</p>`}
+ return h+codeRef(n.code)}
+function vFlow(a){const key=D.order.includes(a[0])?a[0]:D.order[0],c=D.charts[key],id=a[1]||(c&&c.n[0].id);
+ const chips=`<div class="chips">${D.order.map(k=>`<a class="chip" href="#flow/${k}" ${k===key?'aria-pressed="true" role="button"':''}>${esc(k==='cyclogram'?tr('Циклограмма','Cyclogram'):t(D.charts[k].t))}</a>`).join('')}</div>`;
+ if(key==='cyclogram')return chips+cyclo(a[1]);
+ return`${chips}<h2>${esc(t(c.t))}</h2><p class="lead">${esc(t(c.s))}</p><div class="lg"><span><u style="border:1.5px solid var(--line);background:var(--panel)"></u>${tr('действие','action')}</span><span><u style="border:1.5px solid var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--panel))"></u>${tr('ждёт человека','waits for a person')}</span><span><u style="background:var(--acc)"></u>${tr('авария или остановка','alarm or stop')}</span>${c.big&&D.trace[key]?`<span><b style="color:var(--ok)">+ Q</b> ${tr('выход включился','output went on')}</span><span><b>− Q</b> ${tr('выключился','went off')}${D.stations.length>1?': '+esc(stn(D.cfg.station)):''}</span>`:''}</div>
+ <div class="split"><div>${flowSvg(key,id)}</div><aside class="card side" id="ninfo">${nodeInfo(key,id)}</aside></div>`}
+function cyclo(m){const keys=Object.keys(D.trace),k=D.trace[m]?m:keys[0],T=D.trace[k],ph=Object.fromEntries(D.charts[k].n.map(n=>[n.step,n.ph]));let prev;const first=T.map(r=>{const p=ph[r.step],f=p&&p!==prev;prev=p;return f});
+ const cell=(i,cls)=>`<td class="${first[i]?'p0':''}">${cls?`<u class="${cls}"></u>`:''}</td>`,has=(r,x)=>x&&r.on.includes(x);const used=new Set();
+ const mech=D.mech.map(q=>{const F=tagIo(CH,q.f)?.n,B=tagIo(CH,q.b)?.n;if(!F&&!B)return'';[F,B].forEach(x=>used.add(x));return`<tr><th>${esc(t(q.t))} <span style="color:var(--mute)">${esc([q.f,q.b].filter(Boolean).join('/'))}</span></th>${T.map((r,i)=>cell(i,has(r,F)&&has(r,B)?'x':has(r,F)?'f':has(r,B)?'b':'')).join('')}</tr>`}).join('');
+ const rest=[...new Set(T.flatMap(r=>r.on))].filter(n=>seen(CH)(n)&&!used.has(n)).sort().map(n=>`<tr><th>${esc(desc(n)||n)}</th>${T.map((r,i)=>cell(i,has(r,n)?'o':'')).join('')}</tr>`).join('');
+ const fl=Object.entries(D.cfg.flags).filter(([f])=>T.some(r=>(r.flags||[]).includes(f))).map(([f,x])=>`<tr><th>${esc(t(x))}</th>${T.map((r,i)=>cell(i,(r.flags||[]).includes(f)?'b':'')).join('')}</tr>`).join('');
+ return`<h2>${tr('Циклограмма','Cyclogram')}</h2><p class="lead">${esc(t(D.cfg.traceNote))} ${tr('Щёлкните номер шага.','Click a step number.')}</p>
+ <div class="chips">${keys.map(x=>`<a class="chip" href="#flow/cyclogram/${x}" aria-pressed="${x===k}" role="button">${esc(t(D.charts[x].t))}</a>`).join('')}${D.stations.filter(q=>D.mech.some(m=>tagIo(q.id,m.f))).map(q=>`<button class="chip" type="button" data-ch="${q.id}" aria-pressed="${CH===q.id}">${esc(t(q.t))}</button>`).join('')}</div>
+ <div class="lg"><span><u style="background:var(--acc)"></u>${tr('вперёд / включён','forward / on')}</span><span><u style="background:color-mix(in srgb,var(--mute) 55%,var(--panel))"></u>${tr('назад','back')}</span><span><u style="background:repeating-linear-gradient(45deg,var(--acc) 0 4px,var(--panel) 4px 7px)"></u>${tr('оба вместе','both')}</span><span><u style="background:var(--ok)"></u>${tr('прочие выходы','other outputs')}</span></div>
+ <div class="tw"><table class="cg"><thead><tr><th>${tr('Шаг','Step')}</th>${T.map(r=>`<th><button type="button" data-go="flow/${k}/${r.step}">${r.step}</button></th>`).join('')}</tr></thead><tbody>${mech}${rest}${fl}</tbody></table></div>`}
+// канал станции по обозначению (tag)
+const tagIo=(st,x)=>x?D.ios.find(i=>i.st===st&&i.tag===x):null;
+// --- входы и выходы
+function vIo(a){if(a[0])IOS=D.stations.find(q=>String(q.id)===a[0])?.id??IOS;if(a[1])IOSEL=a[1];const q=D.stations.find(x=>x.id===IOS),mods=D.mods.filter(m=>m.st===IOS),rows=D.ios.filter(i=>i.st===IOS);if(!rows.some(r=>r.a===IOSEL))IOSEL=(rows.find(r=>r.n)||rows[0]).a;
+ const tk=MAIN&&D.trace[MAIN]?MAIN:'',on=new Set(IOSTEP&&tk?row0(tk,+IOSTEP)?.on||[]:[]);
+ return`<h2>${esc(t(q.t))}</h2><p class="lead">${esc(t(q.d))}</p>
+ <div class="chips">${D.stations.map(x=>`<a class="chip" href="#io/${x.id}" aria-pressed="${IOS===x.id}" role="button">${esc(t(x.t))}</a>`).join('')}${tk?`<label class="chip" style="gap:8px">${tr('Выходы на шаге','Outputs in step')} <select id="iost" style="border:0;background:none"><option value="">—</option>${D.trace[tk].map(r=>`<option ${String(r.step)===IOSTEP?'selected':''} value="${r.step}">${esc(t(D.charts[tk].n.find(n=>n.step===r.step)?.t)||r.step)}</option>`).join('')}</select></label>`:''}</div>
+ <div class="split"><div><div class="mods">${mods.map(m=>`<section class="card mod"><h3>${esc(m.w)} · ${m.o?tr('выходы','outputs'):tr('входы','inputs')}<small>${esc(m.model)}</small></h3>${rows.filter(r=>r.w===m.w).map(r=>`<button type="button" class="ch ${r.n?'':'res'} ${on.has(r.n)?'on':''} ${r.n&&!r.inprog?'nop':''} ${r.a===IOSEL?'sel':''}" data-io="${r.a}"><span class="led"></span><span class="mono">${r.a}</span><span>${esc(t(r.t))}</span></button>`).join('')}</section>`).join('')}</div>
+ ${rows.some(r=>r.n&&!r.inprog)?`<p class="lg"><span><u style="border:2px dashed var(--acc);width:15px;height:15px;border-radius:50%"></u>${tr('заведён, но в программе сигнала нет','wired, but not in the program')}</span></p>`:''}${mechTable()}</div><aside class="card side">${ioInfo(rows.find(r=>r.a===IOSEL))}</aside></div>`}
+function ioInfo(r){let h=`<h2>${esc(t(r.t))}</h2><p><span class="tag">${r.a}</span>${r.n?`<span class="tag mono">${r.n}</span>`:''}${r.br?`<span class="tag">${u('orig')}: ${esc(r.br)}</span>`:''}</p>`;if(!r.n)return h+`<p>${tr('Свободный канал.','Free channel.')}</p>`;
+ if(r.x)h+=`<p>${esc(t(r.x))}</p>`;const m=r.tag?D.mech.find(q=>[q.f,q.b,q.sf,q.sb].includes(r.tag)):null;if(m)h+=`<h3>${tr('Механизм','Mechanism')}: ${esc(t(m.t))}</h3><p>${esc(t(m.d))}</p>`;
+ if(r.alm)h+=`<p>${tr('Не пришёл вовремя — авария','Did not arrive in time - alarm')} <a href="#ref/alarms/${r.alm}">${r.alm}</a>.</p>`;
+ const tk=MAIN&&D.trace[MAIN]?MAIN:'',ss=tk?D.trace[tk].filter(x=>x.on.includes(r.n)).map(x=>x.step):[];if(ss.length)h+=`<div class="k">${tr('Включён на шагах','On in steps')}</div><p>${ss.map(s=>`<a class="tag" style="color:inherit" href="#flow/${tk}/${s}">${s}</a>`).join('')}</p>`;
+ if(!r.inprog)h+=`<p class="warn" style="padding-left:10px">${tr('В программе этого сигнала нет.','The program does not contain this signal.')}</p>`;
+ else{const s=D.sig[r.n],w=Object.keys(s.w),q=Object.keys(s.r);h+=`${w.length?`<div class="k">${u('wr')}</div><p>${w.map(x=>btnLink('blocks/'+x,x)).join(' ')}</p>`:''}${q.length?`<div class="k">${u('rd')}</div><p>${q.map(x=>btnLink('blocks/'+x,x)).join(' ')}</p>`:''}<p>${sg(r.n,tr('Строки кода: ','Code lines: ')+r.n)}</p>`}return h}
+function mechTable(){const ms=D.mech.filter(m=>[m.f,m.b,m.sf,m.sb].some(x=>tagIo(IOS,x)));if(!ms.length)return'';const io=x=>{const r=tagIo(IOS,x);return r?`<a href="#io/${IOS}/${r.a}">${esc(x)}</a> <span style="color:var(--mute)">${r.a}</span>`:''};
+ return`<h3>${tr('Механизмы','Mechanisms')}</h3><div class="tw"><table class="wide"><thead><tr>${[tr('Механизм','Mechanism'),tr('Вперёд / включить','Forward / on'),tr('Назад','Back'),tr('Датчики','Sensors'),tr('Как работает','How it works')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${ms.map(m=>`<tr><td><strong>${esc(t(m.t))}</strong></td><td class="num">${io(m.f)}</td><td class="num">${io(m.b)||'—'}</td><td>${[io(m.sf),io(m.sb)].filter(Boolean).join('<br>')||tr('нет','none')}</td><td>${esc(t(m.d))}</td></tr>`).join('')}</tbody></table></div>`}
+// --- обмен
+function vEx(a){EXB=a[0]||'';const all=Object.entries(D.sig).filter(([,s])=>s.k==='ex'),b=D.ex.find(x=>x.k===EXB);const dirs=Object.fromEntries(Object.entries(DIRN).map(([k,x])=>[k,t(x)])),dk=EXB in dirs?EXB:'';
+ const num=s=>+(s.a.match(/\d+/)||[0])[0]+(s.a[0]==='M'?1e6:0);const rows=all.filter(([,s])=>b?s.b===EXB:dk?s.d===dk:true).sort((x,y)=>num(x[1])-num(y[1]));const cnt=k=>all.filter(([,s])=>s.b===k).length,dir=k=>{const v=all.filter(([,s])=>s.b===k).map(x=>x[1].d);return v.every(x=>x===v[0])?v[0]:'mix'};
+ const box=k=>D.ex.filter(x=>cnt(x.k)&&(dir(x.k)===k||k==='out'&&dir(x.k)==='mix')).map(x=>`<a class="card" style="padding:9px 12px;${x.k===EXB?'border-color:var(--acc);border-width:2px':''}" href="#ex/${x.k}"><strong>${esc(t(x.t))}</strong><div class="k" style="margin:0"><span class="mono">${x.a}</span> · ${cnt(x.k)}${x.ret?' · '+tr('сохраняется','retained'):''}${dir(x.k)==='mix'?' · ⇄':''}</div></a>`).join('');
+ return`<h2>${tr('Обмен панели и контроллера','Panel and controller exchange')}</h2><p class="lead">${esc(t(D.cfg.exLead))} ${tr('Щёлкните область или имя переменной.','Click an area or a variable name.')}</p>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-bottom:16px">${['in','out','int'].filter(k=>all.some(([,s])=>s.d===k)).map(k=>`<section><h3 style="margin-top:0"><a href="#ex/${k}" style="color:inherit">${dirs[k]}</a> · ${all.filter(([,s])=>s.d===k).length}</h3><div style="display:grid;gap:7px">${box(k)}</div></section>`).join('')}</div>
+ <div class="chips">${D.cfg.exFlows.map(k=>btnLink('flow/'+k,t(D.charts[k].t))).join('')}${EXB?`<a class="chip" href="#ex">${tr('Показать всё','Show all')}</a>`:''}</div>
+ ${b?`<div class="card" style="margin-bottom:12px"><strong>${esc(t(b.t))}</strong> · <span class="mono">${b.a}</span>${b.d?`<p>${esc(t(b.d))}</p>`:''}</div>`:''}
+ <div class="tw"><table class="wide"><thead><tr>${[u('addr'),tr('Имя','Name'),tr('Куда','Direction'),u('type'),tr('Пределы','Limits'),tr('Назначение','Purpose'),tr('Блоки ПЛК','PLC blocks')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(([n,s])=>{const bl=[...new Set([...Object.keys(s.w),...Object.keys(s.r)])];return`<tr><td class="num mono">${esc(s.a)}</td><td>${sg(n)}</td><td class="num">${{in:'→ '+tr('ПЛК','PLC'),out:'→ '+tr('панель','panel'),int:'—'}[s.d]}</td><td class="num mono">${esc(s.t)}</td><td class="num">${s.lo!=null?s.lo+'…'+s.hi:''}${s.u?' · '+esc(s.u):''}</td><td>${esc(desc(n))}</td><td>${bl.length?bl.map(x=>`<a href="#blocks/${x}">${x}</a>`).join(', '):`<span style="color:var(--mute)">${tr('только панель','panel only')}</span>`}</td></tr>`}).join('')}</tbody></table></div>`}
+// --- справочник
+const REFS=()=>({...(D.alarms.length?{alarms:['Аварии','Alarms']}:{}),...Object.fromEntries(Object.entries(D.tables).map(([k,x])=>[k,x.t])),...(D.find.length?{find:['Найдено расхождений','Differences found']}:{})});
+function vRef(a){const R=REFS();RT=R[a[0]]?a[0]:Object.keys(R)[0];if(!RT)return`<p class="empty">—</p>`;let head=[],rows=[],note='';
+ if(RT==='alarms'){note=t(D.cfg.alarmNote);head=['№',tr('Авария','Alarm'),tr('Приоритет','Priority'),tr('Кто ставит','Raised by')];rows=D.alarms.map(x=>({hot:x.n===+a[1],c:[`<strong id="a${x.n}">${x.n}</strong>`,esc(t(x.t)),x.p?`<span class="pr pr${x.p}">${tr('П','P')}${x.p}</span>`:'',x.by.map(b=>D.code[b]?`<a href="#blocks/${b}">${b}</a>`:esc(b)).join(', ')]}))}
+ else if(RT==='find'){note=tr('Здесь программа ведёт себя не так, как исходная или описанная.','Here the program behaves differently from the original or described one.');head=[tr('Расхождение','Difference'),tr('Где','Where')];rows=D.find.map(x=>({c:[esc(t(x.t)),esc(x.w)]}))}
+ else{const T=D.tables[RT];note=t(T.note);head=T.head.map(t);rows=T.rows.map(x=>({c:x.map(v=>esc(Array.isArray(v)?t(v):v))}))}
+ return`<div class="chips">${Object.keys(R).map(k=>`<a class="chip" href="#ref/${k}" ${k===RT?'aria-pressed="true" role="button"':''}>${esc(t(R[k]))}</a>`).join('')}</div><h2>${esc(t(R[RT]))}</h2><p class="lead">${esc(note)}</p><div class="tw"><table><thead><tr>${head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr${x.hot?' style="background:color-mix(in srgb,var(--acc) 16%,var(--panel))"':''}>${x.c.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+// --- поиск
+function vSearch(a){const s=decodeURIComponent(a.join('/')).trim().toLowerCase();if(s.length<2)return`<p class="empty">${tr('Введите хотя бы два знака.','Type at least two characters.')}</p>`;const m=(...x)=>x.join(' ').toLowerCase().includes(s);
+ const sig=Object.entries(D.sig).filter(([n,v])=>m(n,v.a,v.ru,v.en)).sort((x,y)=>(y[0].toLowerCase().startsWith(s)-x[0].toLowerCase().startsWith(s))||x[0].localeCompare(y[0]));
+ const ios=D.ios.filter(i=>i.n&&m(i.a,i.n,...i.t)),al=D.alarms.filter(x=>String(x.n)===s||m(...x.t)),fl=Object.entries(D.charts).flatMap(([k,c])=>c.n.filter(n=>m(...n.t,...n.d)).map(n=>[k,n])),bl=D.blocks.filter(b=>m(b.id,...b.s,...(b.do[L]||b.do[0])));
+ const sec=(x,n,h)=>n?`<h3>${x} · ${n}</h3>${h}`:'';return`<h2>${tr('Поиск','Search')}: ${esc(s)}</h2>`+(sec(tr('Блоки','Blocks'),bl.length,bl.map(b=>`<p><a href="#blocks/${b.id}">${b.id}</a> — ${esc(t(b.s))}</p>`).join(''))+sec(tr('Входы и выходы','Inputs and outputs'),ios.length,ios.slice(0,60).map(i=>`<p><a href="#io/${i.st}/${i.a}">${i.a}</a> ${esc(t(i.t))} · ${esc(stn(i.st))}</p>`).join(''))+sec(tr('Аварии','Alarms'),al.length,al.slice(0,40).map(x=>`<p><a href="#ref/alarms/${x.n}">${x.n}</a> ${esc(t(x.t))}</p>`).join(''))+sec(tr('Шаги и схемы','Steps and charts'),fl.length,fl.slice(0,60).map(([k,n])=>`<p><a href="#flow/${k}/${n.id}">${esc(t(D.charts[k].t))}</a>: ${esc(t(n.t))}</p>`).join(''))+sec(tr('Сигналы','Signals'),sig.length,sig.slice(0,150).map(([n,v])=>`<p>${sg(n)} ${v.a?`<span class="mono">${esc(v.a)}</span> `:''}${esc(desc(n))}</p>`).join(''))||`<p class="empty">${u('none')}</p>`)}
+// --- каркас
+const V={home:vHome,deps:vDeps,blocks:vBlocks,flow:vFlow,io:vIo,ex:vEx,ref:vRef,search:vSearch};let LAST='';
+function theme(){const p=pre(),r=document.documentElement.style;['--bg','--panel','--ink','--mute','--line','--acc'].forEach((k,i)=>r.setProperty(k,p[4+i]));r.setProperty('--ok',p[3]?'#6fc49b':'#2e6b4f');r.colorScheme=p[3]?'dark':'light';sv('pre',P);sv(p[3]?'lastD':'lastL',P)}
+function render(){const a=(location.hash||'#home').slice(1).split('/'),v=V[a[0]]?a[0]:'home',key=a.slice(0,v==='flow'||v==='io'?2:3).join('/'),y=scrollY,keep=key===LAST;document.documentElement.lang=L?'en':'ru';
+ $('ttl').textContent=document.title=t(D.cfg.title);$('nav').innerHTML=Object.keys(V).slice(0,7).map((k,i)=>k==='io'&&!D.ios.length||k==='ex'&&!D.ex.length||k==='ref'&&!Object.keys(REFS()).length?'':`<a href="#${k}" ${k===v?'aria-current="page"':''}>${UI.nav[i][L]}</a>`).join('');$('q').placeholder=u('q');$('q').setAttribute('aria-label',u('q'));$('bLang').textContent=L?'RU':'EN';$('bTheme').textContent=dark()?u('light'):u('dark');$('bLook').textContent=u('look');
+ const tw=keep?[...document.querySelectorAll('.tw,.fig')].map(e=>e.scrollLeft):[];
+ $('main').innerHTML=V[v](a.slice(1));if(keep){[...document.querySelectorAll('.tw,.fig')].forEach((e,i)=>e.scrollLeft=tw[i]||0);scrollTo(0,y)}else{scrollTo(0,0);const el=v==='flow'&&a[2]?document.getElementById('n-'+a[2]):v==='ref'&&a[2]?$('a'+a[2]):null;if(el)el.scrollIntoView({block:'center'})}LAST=key;
+ document.querySelectorAll('details').forEach(d=>{const f=d.querySelector('[data-full]');if(f){const go=()=>{if(d.open&&!f.innerHTML)f.innerHTML=codeBox(f.dataset.full,1,D.code[f.dataset.full].length)};d.ontoggle=go;go()}})}
+const go=h=>{if(location.hash==='#'+h)render();else location.hash=h};
+function act(e){const x=s=>e.target.closest(s);let n;
+ if(n=x('[data-s]')){openSig(n.dataset.s);return true}
+ if(x('[data-x]')||e.target.id==='ovS'||e.target.id==='ovL'){$('ovS').classList.remove('on');$('ovL').classList.remove('on');return true}
+ if(n=x('[data-dep]')){go('deps/'+n.dataset.dep);return true}
+ if(n=x('[data-mx]')){MX=n.dataset.mx==='1';render();return true}
+ if(n=x('[data-cell]')){CELL=n.dataset.cell.split('>');render();return true}
+ if(n=x('[data-n]')){const a=location.hash.slice(1).split('/'),k=a[1]||D.order[0];go('flow/'+k+'/'+n.dataset.n);return true}
+ if(n=x('[data-io]')){go('io/'+IOS+'/'+n.dataset.io);return true}
+ if(n=x('[data-ch]')){CH=D.stations.find(q=>String(q.id)===n.dataset.ch).id;render();return true}
+ if(n=x('[data-go]')){go(n.dataset.go);return true}
+ if(n=x('[data-p]')){P=n.dataset.p;theme();render();look();return true}}
+document.addEventListener('click',e=>{if(act(e))return;if(e.target.closest('#dlgS a'))$('ovS').classList.remove('on')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('ovS').classList.remove('on');$('ovL').classList.remove('on')}if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[role=button]')){e.preventDefault();act(e)}});
+document.addEventListener('change',e=>{if(e.target.id==='iost'){IOSTEP=e.target.value;render()}});
+function look(){$('dlgL').innerHTML=`<h2>${u('look')}</h2><div class="pres">${PRE.map(p=>`<button class="psw" type="button" data-p="${p[0]}" aria-pressed="${p[0]===P}" style="background:${p[4]};color:${p[6]}"><strong>${L?p[2]:p[1]}</strong><span><i style="background:${p[5]}"></i><i style="background:${p[6]}"></i><i style="background:${p[9]}"></i></span></button>`).join('')}</div><button class="btn" data-x type="button">${u('close')}</button>`;$('ovL').classList.add('on')}
+$('bLang').onclick=()=>{L=1-L;sv('lang',L?'en':'ru');render()};$('bTheme').onclick=()=>{P=dark()?st('lastL','stone'):st('lastD','night');theme();render()};$('bLook').onclick=look;
+let qt;$('q').oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>{const v=$('q').value.trim();history.replaceState(null,'','#search/'+encodeURIComponent(v));render()},180)};
+addEventListener('hashchange',render);new ResizeObserver(()=>document.documentElement.style.setProperty('--hh',document.querySelector('.top').offsetHeight+'px')).observe(document.querySelector('.top'));theme();render();
+}
+</script>
+</body>
+</html>
