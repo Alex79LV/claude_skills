@@ -66,8 +66,10 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup
 
 ### 4. Проверить результат
 
-- В `~/.claude/settings.json` есть три хука: `SessionStart` с `git ... pull --ff-only`, `Stop` и `SessionEnd`
-  с `_setup/skills-sync.sh`. Другие настройки, которые там были, сохранились (сравни с `.bak`).
+- В `~/.claude/settings.json` есть хуки: `SessionStart` с `git ... pull --ff-only`, `Stop` и `SessionEnd`
+  с `_setup/skills-sync.sh`, а также хуки заметок с `_setup/session-notes.py`: `SessionStart` (`start`),
+  `PreCompact` и `Stop` (`save`, у `Stop` — `"async": true`). Заметкам нужен `python` в PATH: проверь
+  `python --version`; без него хуки заметок молча ничего не делают. Другие настройки, которые там были, сохранились (сравни с `.bak`).
 - В `~/.claude/CLAUDE.md` есть заголовок каждого пункта из `_setup/claude-md-rule.md` (текст между первыми `**…**`),
   и ни один не повторяется дважды. Правила, которые были в файле раньше, на месте.
 - Число папок навыков в `~/.claude/skills` (без `_setup` и скрытых) совпадает с таблицей «Навыки» в `README.md`.

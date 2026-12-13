@@ -2,8 +2,10 @@
 # Что делает, по шагам:
 #   1. Если %USERPROFILE%\.claude\skills ещё не git-копия — клонирует туда https://github.com/Alex79LV/claude_skills.
 #      Непустую папку без git не трогает: просит перенести навыки самому.
-#   2. Добавляет в %USERPROFILE%\.claude\settings.json три хука: SessionStart (git pull), Stop и SessionEnd
-#      (_setup\skills-sync.sh: проверка на секреты, коммит, push). Уже добавленные хуки повторно не вставляет.
+#   2. Добавляет в %USERPROFILE%\.claude\settings.json хуки: SessionStart (git pull), Stop и SessionEnd
+#      (_setup\skills-sync.sh: проверка на секреты, коммит, push) и хуки заметок о сессии _setup\session-notes.py:
+#      Stop (в фоне) и PreCompact пишут заметку, SessionStart подкладывает её новой сессии или после сжатия контекста.
+#      Нужен python в PATH; без него хуки заметок молча ничего не делают. Уже добавленные хуки повторно не вставляет.
 #      Перед записью сохраняет копию settings.json.bak-<дата>.
 #   3. Дописывает в %USERPROFILE%\.claude\CLAUDE.md правила из claude-md-rule.md — каждое по отдельности, только те,
 #      которых там ещё нет (правило узнаётся по заголовку **…** в начале пункта). Поэтому повторный запуск на уже
@@ -33,6 +35,9 @@ $Utf8     = New-Object System.Text.UTF8Encoding $false   # UTF-8 без BOM, к�
 # Команды хуков. Выполняются в bash из Git for Windows; $HOME там — %USERPROFILE%.
 $PullCmd = 'out=$(git -C "$HOME/.claude/skills" pull --ff-only -q 2>&1) || echo "{\"systemMessage\":\"Навыки: git pull не удался, работаю с локальной копией\"}"'
 $SyncCmd = 'bash "$HOME/.claude/skills/_setup/skills-sync.sh"'
+# Заметки о сессии: save — записать заметку, start — подложить её в контекст. «|| true»: без python хук не шумит.
+$NotesSave  = 'python -X utf8 "$HOME/.claude/skills/_setup/session-notes.py" save 2>/dev/null || true'
+$NotesStart = 'python -X utf8 "$HOME/.claude/skills/_setup/session-notes.py" start 2>/dev/null || true'
 
 function Write-Step($t) { Write-Host "==> $t" -ForegroundColor Cyan }
 
@@ -65,7 +70,8 @@ if (Test-Path $Settings) {
 if (-not $cfg.PSObject.Properties['hooks']) { $cfg | Add-Member -NotePropertyName hooks -NotePropertyValue (New-Object PSObject) }
 
 # Добавить хук в событие $evt, если команды $cmd там ещё нет. Возвращает $true, если добавил.
-function Add-Hook($evt, $cmd, $timeout, $status) {
+# $async — хук идёт в фоне и не задерживает ответ (для Stop с заметкой).
+function Add-Hook($evt, $cmd, $timeout, $status, [bool]$async = $false) {
     $h = $cfg.hooks
     if (-not $h.PSObject.Properties[$evt]) { $h | Add-Member -NotePropertyName $evt -NotePropertyValue @() }
     foreach ($group in @($h.$evt)) {
@@ -73,6 +79,7 @@ function Add-Hook($evt, $cmd, $timeout, $status) {
     }
     $one = [ordered]@{ type = 'command'; shell = 'bash'; command = $cmd; timeout = $timeout }
     if ($status) { $one.statusMessage = $status }
+    if ($async) { $one.async = $true }
     $h.$evt = @($h.$evt) + @([pscustomobject]@{ hooks = @([pscustomobject]$one) })
     return $true
 }
@@ -80,13 +87,16 @@ $added = @()
 if (Add-Hook 'SessionStart' $PullCmd 30 'Обновляю навыки с GitHub') { $added += 'SessionStart' }
 if (Add-Hook 'Stop' $SyncCmd 60 $null) { $added += 'Stop' }
 if (Add-Hook 'SessionEnd' $SyncCmd 60 $null) { $added += 'SessionEnd' }
+if (Add-Hook 'SessionStart' $NotesStart 15 $null) { $added += 'SessionStart (заметки)' }
+if (Add-Hook 'PreCompact' $NotesSave 30 $null) { $added += 'PreCompact (заметки)' }
+if (Add-Hook 'Stop' $NotesSave 30 $null $true) { $added += 'Stop (заметки)' }
 if ($added.Count) {
     # Копия перед записью: ConvertTo-Json переформатирует файл, и прежний вид должен остаться
     if (Test-Path $Settings) { Copy-Item $Settings "$Settings.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
     [IO.File]::WriteAllText($Settings, ($cfg | ConvertTo-Json -Depth 32), $Utf8)
     Write-Host "    добавлены: $($added -join ', ')"
 } else {
-    Write-Host '    все три хука уже на месте'
+    Write-Host '    все хуки уже на месте'
 }
 
 # ---------- 3. Правила в CLAUDE.md ----------
