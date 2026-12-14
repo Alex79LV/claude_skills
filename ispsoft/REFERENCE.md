@@ -460,7 +460,20 @@ start up», а Communication Settings — «Please open COMMGR first»: COMMGR �
 ## Первая загрузка в ЦП
 
 Загружает только пользователь; агент готовит проект и даёт порядок. Порядок — по руководствам AS300 Quick Start
-(PDF, с. 41–47) и [HWC, с. 26–28], **на железе не проверен**; названия окон сверены с ISPSoft 3.25, HWCONFIG 4.15, COMMGR 2.15.
+(PDF, с. 41–47) и [HWC, с. 26–28]; **проверен на железе 14.12.2026** (AS332P-A, прошивка 1.14.00, ISPSoft 3.25,
+HWCONFIG 4.15, COMMGR 2.15, загрузка по USB). Чтение из ЦП (Upload HWCONFIG, System Information, System Log) агент
+может делать сам по просьбе пользователя — оно ничего не пишет.
+
+Перед загрузкой — до выбора ЦП в ISPSoft:
+- **Сеть ПК.** Если Wi-Fi ноутбука в той же подсети, что станок (часто роутер `192.168.8.1` при сети станка
+  `192.168.8.x`), Windows шлёт пакеты к ПЛК и панели в Wi-Fi: ping молчит, ISPSoft и DIAScreen не находят устройство.
+  Признак — `Find-NetRoute -RemoteIPAddress <IP ПЛК>` показывает Wi-Fi. Выход — выключить Wi-Fi или добавить маршруты
+  на нужные адреса через кабель: `New-NetRoute -DestinationPrefix <IP>/32 -InterfaceAlias Ethernet -NextHop 0.0.0.0
+  -PolicyStore ActiveStore` (нужен администратор; маршрут живёт до перезагрузки ПК).
+- **Какой проект открыт.** Проверить путь в заголовке дерева проекта ISPSoft: рядом часто лежат старые копии того же
+  проекта. Число шагов внизу окна сверить с ожидаемым.
+- **Длинный путь.** Проект в глубокой папке (например, во временной папке агента) при Ctrl+F7 даёт «Cannot create
+  directory» и 0 шагов; в короткой папке (`C:\X\`) тот же проект собирается.
 
 1. **IP:** у нового проекта и нового ЦП — заводской `192.168.1.5` (HWCONFIG → ЦП → Ethernet Port Basic Setting, Mode Static).
    Сверить с адресом контроллера в проекте панели **до** загрузки: расхождение видно в `<проект>.ini` (`IP1=`, метка —
@@ -472,7 +485,21 @@ start up», а Communication Settings — «Please open COMMGR first»: COMMGR �
    проходит без ошибок, а ПЛК остаётся пустым.
 4. Сначала HWCONFIG (Communication → Download, Ctrl+B), потом программа (PLC → Transfer → Download, Ctrl+F8; Object Code,
    Program, Comments — тогда проект можно считать обратно). После HWCONFIG — Upload и сверка поведения станций при обрыве.
-5. `ping` ЦП, подключить панель, RUN. Первый раз — на столе: в RUN программа начинает управлять выходами.
+   Что спрашивают окна (проверено):
+   - «Recover the executing status before the download?» — ответ **No**: ЦП остаётся в STOP. Вопрос появляется, когда
+     ЦП был в RUN, — значит, переключатель стоял в RUN или ЦП ушёл в RUN сам; проверить переключатель.
+   - Upload HWCONFIG: «…except the intelligent modules» — Yes; «newer firmware version» — Yes (продолжить с текущей).
+     Считанное заменяет конфигурацию на экране: сверить, закрыть HWCONFIG с ответом **No** на «save your changes».
+   - Download программы: отметить Symbol Initial Value, Object Code, Programs и комментарии. Synchronize Project and PLC
+     Password, E-CAM, Position Planning, EtherNet/IP, OPC UA — только если они есть в проекте. Real Time Calendar
+     выставляет часы ЦП по ПК.
+5. Контроль после загрузки: PLC → System Information (модель, метка, `Used / Total` шагов) и PLC → System Log. В журнале —
+   три вкладки: Error Log, Program Change Log, Status Change Log. Ошибку относить к программе по порядку событий
+   в Status Change Log и Program Change Log, а не по дате: при разряженной батарее (запись «Battery Low») часы ЦП
+   сбиты (год 0). Ошибка до последней записи «PLC execution code… (ISP)» — от прежней программы. Красный `(ERR.)` в строке
+   состояния ISPSoft остаётся от неё же, пока ЦП не перейдёт в RUN.
+6. `ping` ЦП, подключить панель, RUN. Первый раз — на столе: в RUN программа начинает управлять выходами. ЦП с
+   переключателем в RUN после включения питания сам переходит в RUN с тем, что в нём записано.
 
 Станция AS00SCM-A с картой AS-FCOPM: переключатель COM/RTU — **RTU** [AS HOM, с. 131], номер ID2, скорость как в HWCONFIG,
 терминатор 120 Ом — на двух концах линии [AS HOM, с. 577].
