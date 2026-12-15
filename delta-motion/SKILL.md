@@ -1,6 +1,6 @@
 ---
 name: delta-motion
-description: Программы и настройка связки Delta ПЛК — панель оператора — сервопривод — ISPSoft (DVP, AS, AH), DIADesigner-AX / CODESYS (AX), DOPSoft (DOP-100, DOP-B), сервоприводы ASDA (A2, A3, B2, B3), CiA 402, EtherCAT, CANopen, Modbus RTU/TCP, PROFINET. Использовать, когда пользователь пишет или проверяет программу ПЛК Delta (LD, ST, SFC), карту регистров обмена с HMI или приводом, настраивает параметры ASDA, позиционирование и выход в ноль, или разбирает аварию привода и обрыв связи.
+description: Программы и настройка связки Delta ПЛК — панель оператора — сервопривод — ISPSoft (DVP, AS, AH), DIADesigner-AX / CODESYS (AX), DOPSoft (DOP-100, DOP-B), сервоприводы ASDA (A2, A3, B2, B3), CiA 402, EtherCAT, CANopen, Modbus RTU/TCP, PROFINET. Использовать, когда пользователь пишет или проверяет программу ПЛК Delta (LD, ST, SFC), карту регистров обмена с HMI или приводом, настраивает параметры ASDA или частотника MS300 (в том числе с ПК по USB), позиционирование и выход в ноль, или разбирает аварию привода и обрыв связи.
 ---
 
 # Delta: ПЛК, панель, сервопривод
