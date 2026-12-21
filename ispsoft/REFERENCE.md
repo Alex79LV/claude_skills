@@ -500,6 +500,10 @@ HWCONFIG 4.15, COMMGR 2.15, загрузка по USB). Чтение из ЦП (
 4. Сначала HWCONFIG (Communication → Download, Ctrl+B), потом программа (PLC → Transfer → Download, Ctrl+F8; Object Code,
    Program, Comments — тогда проект можно считать обратно). После HWCONFIG — Upload и сверка поведения станций при обрыве.
    Что спрашивают окна (проверено):
+   - Окно Download не открылось и сообщения нет (внизу горит зелёный квадрат) — проверить, запущен ли COMMGR. Запустить
+     его и **перезапустить ISPSoft**: после неудачной попытки открытое окно связь уже не поднимает (ISPSoft 3.25,
+     COMMGR 2.15, 21.12.2026). «Transfer again» после снятия галочек — та же кнопка Transfer. Загрузка закончена, когда у
+     каждого отмеченного пункта 100 %, а не когда ЦП ушёл в STOP.
    - «Recover the executing status before the download?» — ответ **No**: ЦП остаётся в STOP. Вопрос появляется, когда
      ЦП был в RUN, — значит, переключатель стоял в RUN или ЦП ушёл в RUN сам; проверить переключатель.
    - Upload HWCONFIG: «…except the intelligent modules» — Yes; «newer firmware version» — Yes (продолжить с текущей).
