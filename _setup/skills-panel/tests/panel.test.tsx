@@ -24,8 +24,8 @@ const ROOT = 'C:/Users/u/.claude/skills'
  */
 function fakeSkills(on: any, files: Record<string, string>) {
   on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'USERPROFILE' ? 'C:/Users/u' : undefined }))
-  on('fs.list', () => ({
-    value: Object.keys(files).map(path => ({
+  on('fs.list', (_: unknown, e: { path: string }) => ({
+    value: Object.keys(files).filter(path => path.startsWith(`${e.path.replace(/\\/g, '/')}/`)).map(path => ({
       name: path.split('/').at(-2), kind: 'dir', size: 0, mtimeMs: 0, isLink: false,
     })),
   }))
@@ -97,6 +97,21 @@ test('переключатель меняет только frontmatter и сох
   // Двойное переключение возвращает исходный файл байт в байт.
   await ui.press({ key: 'auto-tdd' })
   expect(files[`${ROOT}/tdd/SKILL.md`]).toBe(auto)
+  await ui.unmount()
+})
+
+test('навыки проекта — своя группа; переключатель пишет в папку проекта, а не в личную', async ($, on) => {
+  const TEAM = 'C:/work/demo/.claude/skills'
+  // Одно имя в обеих папках: личный навык при переключении проектного не должен измениться.
+  const files = fakeSkills(on, { [`${ROOT}/tdd/SKILL.md`]: auto, [`${TEAM}/tdd/SKILL.md`]: auto })
+  await $.session.start({ cwd: 'C:\\work\\demo', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Навыки проекта$/ }))?.text).toBe('Навыки проекта')
+  await ui.press({ key: 'auto-project-tdd' })
+  expect(files[`${TEAM}/tdd/SKILL.md`]).toContain('disable-model-invocation: true')
+  expect(files[`${ROOT}/tdd/SKILL.md`]).toBe(auto)
+  expect((await ui.find({ type: 'Button', key: 'auto-tdd' }))?.text).toBe('авто: вкл')
   await ui.unmount()
 })
 

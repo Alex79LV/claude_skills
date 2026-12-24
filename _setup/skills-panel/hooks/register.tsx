@@ -1,4 +1,5 @@
-// Мод «Навыки»: панель справа от чата со списком личных навыков из ~/.claude/skills.
+// Мод «Навыки»: панель справа от чата со списком личных навыков из ~/.claude/skills
+// и навыков открытого проекта из <папка сессии>/.claude/skills (группа «Навыки проекта», первая).
 //
 // Вид: навыки по группам, каждый навык — плитка со скруглённой рамкой (имя, описание,
 // переключатель); число плиток в ряду подбирается по ширине панели.
@@ -11,10 +12,11 @@
 //  - панель открывается при старте сессии; закрытую снова открывает команда
 //    /skills-panel (имена команд — только латиница, цифры, _ и -).
 //
-// Файлы: только ЧИТАЕТ ~/.claude/skills/<навык>/SKILL.md, а ПИШЕТ только по нажатию
+// Файлы: только ЧИТАЕТ SKILL.md навыков из этих двух папок, а ПИШЕТ только по нажатию
 // переключателя и только в frontmatter того навыка, чей переключатель нажат.
 // Папка ~/.claude/skills — git-копия репозитория навыков, и хук Stop отправляет изменения
 // на GitHub: поэтому переключение «авто» через минуту доходит и до других компьютеров.
+// Навык проекта лежит в репозитории проекта: его переключение никуда не отправляется само.
 // Папки без SKILL.md (например, _setup, где лежит сама панель) в список не попадают.
 //
 // Обновление: Claude Code запускает этот файл из установленной копии плагина
@@ -33,9 +35,11 @@ const TITLE = 'Навыки'
 // Тег формы хранимого списка: сменить, если поменяются поля SkillInfo,
 // чтобы после перезагрузки мода не читать список старого вида.
 const skills = atom({ plugin: 'skills-panel', key: 'skills' } as const, [], {
-  shape: 'skills-1',
+  shape: 'skills-2',
 })
 const status = atom({ plugin: 'skills-panel', key: 'status' } as const, '')
+// Папка сессии: известна только из события session.start, нужна и при обновлении списка.
+const project = atom({ plugin: 'skills-panel', key: 'project' } as const, '')
 
 // Группы панели в порядке показа. Навык, которого здесь нет, попадает в «Прочие»:
 // добавили навык в репозиторий — допишите его имя в подходящую группу.
@@ -67,6 +71,7 @@ const GROUPS: { title: string; names: string[] }[] = [
   },
 ]
 const OTHER = 'Прочие'
+const PROJECT = 'Навыки проекта'
 
 // Строка, которой навык делается «только ручным».
 const DISABLE_LINE = 'disable-model-invocation: true'
@@ -114,19 +119,12 @@ function isManual(head: string[]): boolean {
 }
 
 /**
- * ЧИТАЕТ все ~/.claude/skills/<навык>/SKILL.md и записывает список в состояние панели.
- * Папки без SKILL.md или без frontmatter пропускаются. Ошибки чтения одного
- * файла не мешают остальным. Если не читается сама папка навыков, текст ошибки
- * и путь пишутся в строку состояния панели, чтобы причину было видно.
+ * ЧИТАЕТ навыки одной папки: <dir>/<навык>/SKILL.md. Папки без SKILL.md или без
+ * frontmatter пропускаются, ошибка чтения одного файла не мешает остальным.
+ * Если не читается сама папка dir, выбрасывает исключение — решает вызывающий.
  */
-async function loadSkills($: EngineInterface): Promise<void> {
-  const dir = await skillsDir($)
-  let entries: Awaited<ReturnType<EngineInterface['fs']['list']>> = []
-  try {
-    entries = await $.fs.list(dir)
-  } catch (err) {
-    await update($, status, () => `Не читается ${dir}: ${err instanceof Error ? err.message : String(err)}`)
-  }
+async function readSkills($: EngineInterface, dir: string, isProject: boolean): Promise<SkillInfo[]> {
+  const entries: Awaited<ReturnType<EngineInterface['fs']['list']>> = await $.fs.list(dir)
   const found: SkillInfo[] = []
   for (const entry of entries) {
     // fs.list помечает папку как 'dir' (а не 'directory').
@@ -134,7 +132,29 @@ async function loadSkills($: EngineInterface): Promise<void> {
     const text: string | undefined = await $.fs.read(`${dir}/${entry.name}/SKILL.md`).catch(() => undefined)
     const parts = text === undefined ? undefined : splitFrontmatter(text)
     if (!parts) continue
-    found.push({ name: entry.name, summary: summaryOf(parts.head), isAuto: !isManual(parts.head) })
+    found.push({ name: entry.name, summary: summaryOf(parts.head), isAuto: !isManual(parts.head), dir, isProject })
+  }
+  return found
+}
+
+/**
+ * ЧИТАЕТ личные навыки и навыки проекта и записывает общий список в состояние панели.
+ * Не читается личная папка — путь и ошибка видны в строке состояния. У проекта папки
+ * навыков обычно просто нет, поэтому её отсутствие ошибкой не считается.
+ */
+async function loadSkills($: EngineInterface): Promise<void> {
+  const dir = await skillsDir($)
+  let found: SkillInfo[] = []
+  try {
+    found = await readSkills($, dir, false)
+  } catch (err) {
+    await update($, status, () => `Не читается ${dir}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  const root = (await read($, project)).replace(/\\/g, '/').replace(/\/+$/, '')
+  const local = `${root}/.claude/skills`
+  // Сессия открыта в домашней папке: это те же личные навыки, второй раз их не показываем.
+  if (root && local.toLowerCase() !== dir.replace(/\\/g, '/').toLowerCase()) {
+    found.push(...(await readSkills($, local, true).catch(() => [])))
   }
   // Порядок: как в GROUPS, затем остальные по алфавиту.
   const order = GROUPS.flatMap(g => g.names)
@@ -149,8 +169,8 @@ async function loadSkills($: EngineInterface): Promise<void> {
  * Перед записью файл перечитывается, чтобы не затереть правки, сделанные после
  * загрузки списка. Тело навыка не меняется.
  */
-async function setAuto($: EngineInterface, name: string, isAuto: boolean): Promise<void> {
-  const path = `${await skillsDir($)}/${name}/SKILL.md`
+async function setAuto($: EngineInterface, { dir, name }: SkillInfo, isAuto: boolean): Promise<void> {
+  const path = `${dir}/${name}/SKILL.md`
   const text: string = await $.fs.read(path)
   const parts = splitFrontmatter(text)
   if (!parts) throw new Error(`в ${name}/SKILL.md нет frontmatter`)
@@ -163,6 +183,7 @@ async function setAuto($: EngineInterface, name: string, isAuto: boolean): Promi
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'skills-panel', description: 'Открыть панель навыков' })
+    await update($, project, () => e.cwd)
     await loadSkills($)
     // Не ждём: открытие панели не должно задерживать старт сессии.
     void $.ui.open({ id: PANE, title: TITLE })
@@ -194,7 +215,7 @@ export const register: Register = on => {
     // Нажатие на переключатель: записать файл, затем перечитать список с диска.
     const toggle = async (skill: SkillInfo) => {
       try {
-        await setAuto($, skill.name, !skill.isAuto)
+        await setAuto($, skill, !skill.isAuto)
         await loadSkills($)
         await update($, status, () =>
           `${skill.name}: ${skill.isAuto ? 'только вручную' : 'агент может запускать сам'}`)
@@ -211,9 +232,13 @@ export const register: Register = on => {
     // Раскладка по группам; пустые группы не показываются.
     const known = new Set(GROUPS.flatMap(g => g.names))
     const sections = [
-      ...GROUPS.map(g => ({ title: g.title, items: list.filter(s => g.names.includes(s.name)) })),
-      { title: OTHER, items: list.filter(s => !known.has(s.name)) },
+      { title: PROJECT, items: list.filter(s => s.isProject) },
+      ...GROUPS.map(g => ({ title: g.title, items: list.filter(s => !s.isProject && g.names.includes(s.name)) })),
+      { title: OTHER, items: list.filter(s => !s.isProject && !known.has(s.name)) },
     ].filter(s => s.items.length > 0)
+
+    // Ключ плитки: у проекта может быть навык с тем же именем, что и личный, а ключи не должны совпасть.
+    const idOf = (s: SkillInfo) => (s.isProject ? `project-${s.name}` : s.name)
 
     // Плитки: сколько помещается в ряд при ширине не меньше TILE_MIN ячеек и зазоре TILE_GAP.
     // Ширину плитки растягиваем так, чтобы ряд занимал всю ширину панели без остатка.
@@ -225,7 +250,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        {list.length === 0 && <Text dimColor>Навыков в ~/.claude/skills не найдено.</Text>}
+        {list.length === 0 && <Text dimColor>Навыков не найдено: ни личных, ни в проекте.</Text>}
         {sections.map(section => (
           <Box key={`group-${section.title}`} flexDirection="column">
             <Text bold>{section.title}</Text>
@@ -234,7 +259,7 @@ export const register: Register = on => {
                 // Плитка навыка. Зелёная рамка — агент запускает навык сам, приглушённая — только вручную.
                 // alignItems по умолчанию stretch, поэтому плитки одного ряда одной высоты.
                 <Box
-                  key={`tile-${skill.name}`}
+                  key={`tile-${idOf(skill)}`}
                   flexDirection="column"
                   justifyContent="space-between"
                   width={tileWidth}
@@ -242,10 +267,10 @@ export const register: Register = on => {
                   borderColor={skill.isAuto ? 'success' : 'subtle'}
                   paddingX={1}
                 >
-                  <Button key={`run-${skill.name}`} label={skill.name} onPress={() => insert(skill.name)} />
+                  <Button key={`run-${idOf(skill)}`} label={skill.name} onPress={() => insert(skill.name)} />
                   <Text dimColor>{shorten(skill.summary, summaryLimit)}</Text>
                   <Button
-                    key={`auto-${skill.name}`}
+                    key={`auto-${idOf(skill)}`}
                     label={skill.isAuto ? 'авто: вкл' : 'авто: выкл'}
                     dimColor={!skill.isAuto}
                     onPress={() => toggle(skill)}
