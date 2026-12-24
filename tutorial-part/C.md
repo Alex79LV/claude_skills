@@ -1,6 +1,6 @@
 # c-tutorial — особенности
 
-Учебник Си: основной курс и треки K&R, Pointers, Bits, Algorithms, Design, Embedded, Assembly, Tools. Две сессии Claude могут работать одновременно — правила в `CLAUDE.md` проекта (доска WORK.md, только свои пути в коммите, общие файлы точечно). Книги — в `C:\projects\_projects_claude\CLANG\C\…` (только чтение).
+Учебник Си: основной курс и треки K&R, Pointers, Bits, Algorithms, Design, Embedded, Assembly, Tools, Reverse. Две сессии Claude могут работать одновременно — правила в `CLAUDE.md` проекта (доска WORK.md, только свои пути в коммите, общие файлы точечно). Книги — в `C:\projects\_projects_claude\CLANG\C\…` (только чтение).
 
 ## Уроки
 
