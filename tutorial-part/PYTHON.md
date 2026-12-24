@@ -37,6 +37,12 @@ Object.entries(window.__R).map(([id, f]) => id + ': ' + (f.contentWindow.TEST_DO
   f.contentWindow.document.querySelector('#summary').textContent.trim().slice(0, 45)).join('\n')
 ```
 
+## Справочник (`#/ref`)
+
+- Статьи — `content/ref/NN-*.md`, формат — в начале `build.py`; вывод примеров — `python build.py --check --only ref/`, в браузере — `/tests/index.html?only=ref-`.
+- Ветка Linux: команды в блоках `console`, вывод записывает `python tools/linux_check.py --fill` (WSL, Ubuntu, без root) и сверяет запуск без ключа.
+- Утверждения «функция молчит / падает / считает так» — проверить запуском до записи: книга описывает другую версию.
+
 ## Карты
 
 `web/js/maps-data.js`: id уроков в `lessons` блок-схем `#/flow` и понятий `#/deps`.
