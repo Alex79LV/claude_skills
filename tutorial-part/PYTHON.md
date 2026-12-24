@@ -23,6 +23,7 @@
 - Заполнение: `python build.py --fill --only part04`.
 - Сверка с текстом: `python ~/.claude/skills/tutorial-part/scripts/show_examples.py part04` — вывод всех примеров части.
 - Полная проверка: `python build.py --check`.
+- **До полной проверки** прогнать примеры нового урока в браузере: на странице урока `await Engine.run({code: b.code}, 'pyodide')` для `COURSE_DATA.lessons['id'].blocks` с `type === 'code' && run` → `{stdout, stderr}` и время. Расхождение, найденное после `--check`, стоит второй полной проверки. Неустойчивые расчёты (калибровка по одному снимку, `argmax` при ничьей) — `approx` или другие данные.
 - Сервер `py-tutorial` (порт 8770); `/tests/index.html` (или `?only=…`; `?only=ai-rnn` берёт и `ai-rnn-bptt` — совпадение по началу id). Итог ждать порциями по 40 с: `window.TEST_DONE` и текст `#summary`. Несколько уроков сразу — скрытые рамки на странице сайта (`javascript_tool`):
 
 ```js
