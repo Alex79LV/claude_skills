@@ -26,14 +26,15 @@ module tb_dut;
 
     // ---------- учёт проверок ----------
     integer checks = 0, errors = 0;
+    // Время — %0d, а не %0t: при точности 1ps формат %0t печатает пикосекунды (25 нс -> 25000).
     task check(input [63:0] got, input [63:0] exp, input [8*40-1:0] what);
         begin
             checks = checks + 1;
             if (got !== exp) begin                       // !== : x и z тоже считаются расхождением
                 errors = errors + 1;
-                $display("FAIL %0t ns: %0s: got %0h, expected %0h", $time, what, got, exp);
+                $display("FAIL %0d ns: %0s: got %0h, expected %0h", $time, what, got, exp);
             end else
-                $display("OK   %0t ns: %0s = %0h", $time, what, got);
+                $display("OK   %0d ns: %0s = %0h", $time, what, got);
         end
     endtask
 
