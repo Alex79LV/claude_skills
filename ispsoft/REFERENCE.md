@@ -510,7 +510,10 @@ HWCONFIG 4.15, COMMGR 2.15, загрузка по USB). Чтение из ЦП (
 3. COMMGR: New Driver → Type USB → COM Port из диспетчера устройств → Save. Затем ISPSoft → Tools → Communication
    Settings → этот драйвер; в строке состояния не должно остаться `[AS300 Simulator]`: в симулятор загрузка
    проходит без ошибок, а ПЛК остаётся пустым.
-4. Окно Download открывать клавишами Ctrl+F8: щелчок по закрывшемуся меню попадает в кнопки `IF REPEAT WHILE` и вставляет пример
+4. **Открыть окно Download = начать загрузку.** Передача может пойти сразу, без нажатия «Transfer» (ISPSoft 3.25, 28.12.2026: через 12 с
+   после открытия уже шёл Object Code). Поэтому до открытия готово всё: согласие пользователя на загрузку, механизмы стоят, силовое
+   питание снято, уставки сохранены. Пошло само — дождаться 100 %: прерванная запись оставит ЦП с неполной программой.
+   Окно открывать клавишами Ctrl+F8: щелчок по закрывшемуся меню попадает в кнопки `IF REPEAT WHILE` и вставляет пример
    кода в открытый блок. Случилось — закрыть с ответом **No**, сверить хеш `.isp`, открыть заново.
    Сначала HWCONFIG (Communication → Download, Ctrl+B), потом программа (PLC → Transfer → Download, Ctrl+F8; Object Code,
    Program, Comments — тогда проект можно считать обратно). После HWCONFIG — Upload и сверка поведения станций при обрыве.
@@ -521,6 +524,7 @@ HWCONFIG 4.15, COMMGR 2.15, загрузка по USB). Чтение из ЦП (
      каждого отмеченного пункта 100 %, а не когда ЦП ушёл в STOP.
    - «Recover the executing status before the download?» — ответ **No**: ЦП остаётся в STOP. Вопрос появляется, когда
      ЦП был в RUN, — значит, переключатель стоял в RUN или ЦП ушёл в RUN сам; проверить переключатель.
+   - «Do you want to back to the running state?» после 100 % — **Cancel**: ЦП остаётся в STOP, в RUN его переводит пользователь.
    - Upload HWCONFIG: «…except the intelligent modules» — Yes; «newer firmware version» — Yes (продолжить с текущей).
      Считанное заменяет конфигурацию на экране: сверить, закрыть HWCONFIG с ответом **No** на «save your changes».
    - Download программы: отметить Symbol Initial Value, Object Code, Programs и комментарии. Synchronize Project and PLC
