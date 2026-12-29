@@ -139,17 +139,17 @@ def coil(s, a='A1', b='A2'):
 
 
 @symbol
-def valve_coil(s, port='14'):
-    """Катушка распределителя; port — управляющий порт (14 или 12)."""
+def valve_coil(s, port='14', a='1', b='2'):
+    """Катушка распределителя; port — управляющий порт (14 или 12, пусто — не обозначен); a, b — имена выводов."""
     s.l((0, 0), (0, 5)); s.r(-5, 5, 10, 5); s.t(0, 8.3, port); s.l((0, 10), (0, 15))
-    s.l((5, 7.5), (9, 7.5), w=THIN, dash='1 .7'); s.l((9, 5.5), (12, 9.5), (9, 9.5), (12, 5.5), close=True, fill='#000')
-    s.pin('1', 0, 0, dy=2.6); s.pin('2', 0, 15, dy=-1)
+    s.l((5, 7.5), (7, 7.5), w=THIN, dash='1 .7'); s.l((7, 5.5), (10, 9.5), (7, 9.5), (10, 5.5), close=True, fill='#000')
+    s.pin(a, 0, 0, dy=2.6); s.pin(b, 0, 15, dy=-1)
 
 
 @symbol
-def lamp(s):
-    """Лампа сигнальная."""
-    s.l((0, 0), (0, 4.5)); s.c(0, 7.5, 3); s.l((-2.1, 5.4), (2.1, 9.6)); s.l((2.1, 5.4), (-2.1, 9.6)); s.l((0, 10.5), (0, 15)); s.pin('1', 0, 0, dy=2.6); s.pin('2', 0, 15, dy=-1)
+def lamp(s, a='1', b='2'):
+    """Лампа сигнальная; a, b — имена выводов."""
+    s.l((0, 0), (0, 4.5)); s.c(0, 7.5, 3); s.l((-2.1, 5.4), (2.1, 9.6)); s.l((2.1, 5.4), (-2.1, 9.6)); s.l((0, 10.5), (0, 15)); s.pin(a, 0, 0, dy=2.6); s.pin(b, 0, 15, dy=-1)
 
 
 @symbol
@@ -159,19 +159,20 @@ def fuse(s):
 
 
 @symbol
-def breaker(s, poles=1, kind='breaker'):
-    """Автомат (breaker), контактор (contactor) или мотор-автомат (motor) на poles полюсов, шаг 10 мм."""
+def breaker(s, poles=1, kind='breaker', step=10, first=1):
+    """Автомат (breaker), контактор (contactor) или мотор-автомат (motor) на poles полюсов, шаг step мм, номера выводов с first.
+    Контактор — контакты: катушка с тем же именем на другом листе (coil) получает ссылки на них."""
     for i in range(poles):
-        x = i * 10
+        x = i * step
         s.l((x, 0), (x, 5), w=.5); s.l((x, 10), (x - 2.6, 4.6), w=.5); s.l((x, 10), (x, 15), w=.5)
         if kind == 'contactor':
             s.l((x - .9, 5), (x - .9, 4), (x + .9, 4), (x + .9, 5))
         else:
             s.l((x - 1, 4), (x + 1, 6)); s.l((x + 1, 4), (x - 1, 6))
-        s.pin(2 * i + 1, x, 0, dy=2.6); s.pin(2 * i + 2, x, 15, dy=-1)
+        s.pin(first + 2 * i, x, 0, dy=2.6); s.pin(first + 2 * i + 1, x, 15, dy=-1)
     if poles > 1:
-        s.l((-1.5, 7.5), (poles * 10 - 11.5, 7.5), w=THIN, dash='1 .7')
-    s.main = True
+        s.l((-1.5, 7.5), (poles * step - step - 1.5, 7.5), w=THIN, dash='1 .7')
+    s.main = kind != 'contactor'
 
 
 @symbol
@@ -181,6 +182,25 @@ def motor(s, label='M', sub='3~', pins=('U', 'V', 'W')):
     for i, p in enumerate(pins):
         s.l((i * 10, 0), (i * 10, 5), (x + (i * 10 - x) * .45, 9), w=.5); s.pin(p, i * 10, 0, dy=2.6)
     s.c(x, 15, 8); s.t(x, 15, label, 4); s.t(x, 19, sub, 3)
+
+
+@symbol
+def heater(s):
+    """Нагреватель (резистор)."""
+    s.l((0, 0), (0, 4)); s.r(-2.5, 4, 5, 12); [s.l((-2.5, 4 + k * 3), (2.5, 4 + k * 3), w=THIN) for k in (1, 2, 3)]; s.l((0, 16), (0, 20)); s.pin('1', 0, 0, False); s.pin('2', 0, 20, False)
+
+
+@symbol
+def tcouple(s):
+    """Термопара: выводы '+' (0, 0) и '-' (10, 0)."""
+    s.l((0, 0), (0, 5), (5, 13)); s.l((10, 0), (10, 5), (5, 13), w=.7); s.c(5, 13, .9, fill='#000'); s.pin('+', 0, 0, False); s.pin('-', 10, 0, False)
+
+
+@symbol
+def beam(s, plus='BN', out='WH', minus='BU'):
+    """Световой барьер (приёмник или датчик с отражением): сверху выход, снизу плюс и минус."""
+    s.r(-4, 5, 13, 10); s.l((0, 0), (0, 5)); s.l((0, 15), (0, 20)); s.l((5, 15), (5, 20)); s.arrow(-10, 7, -4.5, 9); s.arrow(-10, 10, -4.5, 12); s.l((1, 12), (3.5, 7.5)); s.l((3.5, 7), (3.5, 6)); s.l((1, 12), (1, 13.5))
+    s.pin(out, 0, 0, dy=2.6); s.pin(plus, 0, 20, dy=-1.6); s.pin(minus, 5, 20, dy=-1.6)
 
 
 @symbol
@@ -244,7 +264,7 @@ def v52(s, bistable=False, act='12'):
 @symbol
 def v42(s, on=False, pilot=True, back='12'):
     """Распределитель 4/2 островной. (0, 0) — порт 4, (10, 0) — 2; снизу 1 (0) и 3 (10). on — в исходном положении станка катушка
-    включена (1→4, 2→3), линии стоят у её квадрата; иначе 1→2, 4→3. pilot — выводы питания управления 14p и 12p снизу; back: '12' — возврат воздухом, 'spring' — пружиной."""
+    включена (1→4, 2→3), линии стоят у её квадрата; иначе 1→2, 4→3. pilot — выводы питания управления 14p и 12p снизу; back: '12' — возврат воздухом, 'spring' — пружиной, 'sol' — вторая катушка (положение держится без питания)."""
     y, x0 = 10, 0 if on else -15                       # x0 — левый край линий квадрата «включено»
     s.r(x0 - 2.5, 0, 15, y); s.r(x0 + 12.5, 0, 15, y)
     s.arrow(x0, y, x0, 0); s.arrow(x0 + 10, 0, x0 + 10, y); s.arrow(x0 + 15, y, x0 + 25, 0); s.arrow(x0 + 15, 0, x0 + 25, y)
@@ -252,54 +272,113 @@ def v42(s, on=False, pilot=True, back='12'):
     s.r(a - 5, 2.5, 5, 5); s.l((a - 5, 2.5), (a, 5), (a - 5, 7.5), w=THIN); s.r(a - 10, 3.5, 5, 3); s.l((a - 10, 6.5), (a - 5, 3.5), w=THIN); s.t(a - 7.5, 10, '14', 1.8)
     if back == 'spring':
         _spring(s, b, 5)
+    elif back == 'sol':                                 # бистабильный: вторая катушка с усилителем справа
+        s.r(b, 2.5, 5, 5); s.l((b + 5, 2.5), (b, 5), (b + 5, 7.5), w=THIN); s.r(b + 5, 3.5, 5, 3); s.l((b + 5, 6.5), (b + 10, 3.5), w=THIN); s.t(b + 7.5, 10, '12', 1.8)
     else:
         s.r(b, 2.5, 5, 5); s.l((b + 5, 2.5), (b, 5), (b + 5, 7.5), w=THIN); s.t(b + 5.2, 10, '12', 1.8)
     if pilot:
         s.l((a - 2.5, 7.5), (a - 2.5, 15), w=THIN); s.pin('14p', a - 2.5, 15, False)
         if back != 'spring':
             s.l((b + 2.5, 7.5), (b + 2.5, 15), w=THIN); s.pin('12p', b + 2.5, 15, False)
-    s.body = [a - 10, 0, b + 5, y]
+    s.body = [a - 10, 0, b + (10 if back == 'sol' else 5), y]
     s.pin('4', 0, 0, dy=-1); s.pin('2', 10, 0, dx=2.4, dy=-1); s.pin('1', 0, y, dx=-2, dy=2.4); s.pin('3', 10, y, dx=-2, dy=2.4)
 
 
 @symbol
-def v32(s, nc=True):
-    """Распределитель 3/2 с пружиной: порт 2 сверху (0, 0), снизу 1 (0) и 3 (5). nc — в исходном закрыт (2→3)."""
-    y = 10
-    s.r(-2.5, 0, 10, y); s.r(-12.5, 0, 10, y)
-    a, b = (lambda x: (s.arrow(x, 0, x + 5, y), s.l((x, y), (x, y - 2.5)), s.l((x - 1.2, y - 2.5), (x + 1.2, y - 2.5)))), \
-           (lambda x: (s.arrow(x, y, x, 0), s.l((x + 5, y), (x + 5, y - 2.5)), s.l((x + 3.8, y - 2.5), (x + 6.2, y - 2.5))))
-    (a if nc else b)(0); (b if nc else a)(-10)
-    _sol(s, -12.5, y / 2, '12' if nc else '10', -1); _spring(s, 7.5, y / 2)
-    s.pin('2', 0, 0, dy=-1); s.pin('1', 0, y, dx=-2, dy=2.4); s.pin('3', 5, y, dx=-2, dy=2.4)
+def v32(s, nc=True, on=False, act='sol'):
+    """Распределитель 3/2 с пружиной: порт 2 сверху (0, 0), снизу 1 (0) и 3 (5). nc — без питания закрыт (2→3). on — в исходном положении
+    станка катушка включена: линии стоят у её квадрата. act: 'sol' — электромагнит, 'air' — управление воздухом, вывод '12p' слева (-20, 5)."""
+    y, e = 10, 0 if on else -10                        # e — левый край квадрата «включено», квадрат покоя правее на 10
+    closed = lambda x: (s.arrow(x, 0, x + 5, y), s.l((x, y), (x, y - 2.5)), s.l((x - 1.2, y - 2.5), (x + 1.2, y - 2.5)))
+    opened = lambda x: (s.arrow(x, y, x, 0), s.l((x + 5, y), (x + 5, y - 2.5)), s.l((x + 3.8, y - 2.5), (x + 6.2, y - 2.5)))
+    for x0 in (e, e + 10):
+        s.r(x0 - 2.5, 0, 10, y)
+    (opened if nc else closed)(e); (closed if nc else opened)(e + 10); _spring(s, e + 17.5, y / 2)
+    if act == 'air':
+        s.r(e - 7.5, 2.5, 5, 5); s.l((e - 7.5, 2.5), (e - 2.5, 5), (e - 7.5, 7.5), w=THIN); s.l((-20, 5), (e - 7.5, 5), w=THIN); s.pin('12p', -20, 5, False)
+    else:
+        _sol(s, e - 2.5, y / 2, '12' if nc else '10', -1)
+    s.body = [e - 9.5, 0, e + 17.5, y]
+    s.pin('2', 0, 0, dy=-1); s.pin('1', 0, y, dx=-2, dy=2.4); s.pin('3', 5, y, dx=.6, dy=2.4)
 
 
 @symbol
-def cyl(s, double=True, ext=False, spring=False, w=40, sens=()):
+def v22(s):
+    """Распределитель 2/2 с электромагнитом, без питания закрыт: порт 2 сверху (0, 0), 1 снизу (0, 10); справа возврат воздухом."""
+    s.r(-5, 0, 10, 10); s.r(-15, 0, 10, 10); s.arrow(-10, 10, -10, 0)
+    for y, d in ((0, 2.5), (10, -2.5)):
+        s.l((0, y), (0, y + d)); s.l((-1.5, y + d), (1.5, y + d))
+    _sol(s, -15, 5, '12', -1); s.r(5, 2.5, 5, 5); s.l((10, 2.5), (5, 5), (10, 7.5), w=THIN)
+    s.body = [-22, 0, 10, 10]; s.pin('2', 0, 0, dy=-1); s.pin('1', 0, 10, dy=2.4)
+
+
+@symbol
+def shuttle(s):
+    """Клапан «ИЛИ»: входы слева '1' (-10, 0) и справа '1b' (10, 0), выход '2' сверху (0, -5) — проходит большее давление."""
+    s.r(-7, -4, 14, 8); s.c(-3, 0, 1.5); s.l((-4.5, -2.5), (-6, 0), (-4.5, 2.5)); s.l((4.5, -2.5), (6, 0), (4.5, 2.5)); s.l((-1.5, 0), (6, 0)); s.l((0, 0), (0, -5))
+    s.l((-10, 0), (-6, 0)); s.l((6, 0), (10, 0)); s.pin('1', -10, 0, False); s.pin('1b', 10, 0, False); s.pin('2', 0, -5, False)
+
+
+@symbol
+def qexh(s):
+    """Клапан быстрого выхлопа: '1' снизу (0, 15) — питание, '2' слева (-10, 5) — линия, '3' сверху (0, -5) — выхлоп, когда питание снято."""
+    s.r(-4, -2, 8, 14); s.l((0, 15), (0, 11)); s.l((-2, 10.5), (0, 8.5), (2, 10.5)); s.c(0, 7, 1.5); s.l((0, 5.5), (0, 1)); s.l((-2, 2.5), (0, .5), (2, 2.5)); s.l((0, .5), (0, -5)); s.l((-10, 5), (0, 5))
+    s.pin('1', 0, 15, False); s.pin('2', -10, 5, False); s.pin('3', 0, -5, False)
+
+
+@symbol
+def cyl3(s, w=60):
+    """Цилиндр на три положения (два поршня в одном корпусе): порты снизу A (0, 0), B (20, 0), C (w - 10, 0)."""
+    s.r(-5, -15, w, 15); s.r(1, -15, 3, 15, fill='#000'); s.r(22, -15, 3, 15, fill='#000'); s.l((15, -15), (15, -11)); s.l((15, -4), (15, 0))
+    for y in (-8.4, -6.6):
+        s.l((4, y), (22, y)); s.l((25, y), (w + 5, y))
+    s.pin('A', 0, 0, dx=-3.5, dy=-1); s.pin('B', 20, 0, dy=-1); s.pin('C', w - 10, 0, dy=-1)
+
+
+@symbol
+def pbrake(s):
+    """Пневматический тормоз направляющей: давление снизу (0, 0) прижимает колодку."""
+    s.r(-6, -13, 12, 11); s.l((0, 0), (0, -5)); s.l((-3.5, -5), (3.5, -5)); s.l((0, -5), (0, -7)); s.r(-3.5, -9, 7, 2, fill='#000'); s.r(-10, -12, 20, 2.5); s.pin('1', 0, 0, False)
+
+
+@symbol
+def cyl(s, double=True, ext=False, spring=False, w=40, sens=(), back=False):
     """Цилиндр лёжа: порты снизу A (0, 0) у крышки и B (w - 10, 0) у штока. ext — шток выдвинут в исходном; spring — возврат пружиной;
+    back — одностороннего действия наоборот: пружина у крышки, воздух в порт B втягивает шток (ставить вместе с ext);
     sens — датчики на корпусе: [(x от порта A, обозначение), …], сам датчик — на электрической схеме."""
-    s.r(-5, -15, w, 15); px = w - 15 if ext else 3
+    s.r(-5, -15, w, 15); px = w - 15 if ext else 3; s.body = [-5, -15, w - 5, 0]
     s.r(px - 1.5, -15, 3, 15, fill='#000'); s.l((px + 1.5, -8.4), (w + (20 if ext else 8), -8.4)); s.l((px + 1.5, -6.6), (w + (20 if ext else 8), -6.6))
     if spring:
         s.l(*[(px + 2 + i * (w - 7 - px) / 8, -11 if i % 2 else -4) for i in range(9)], w=THIN)
     for x, n in sens:
-        s.r(x - .7, -20, 1.4, 4, fill='#000'); s.t(x, -21, n, 2)
+        s.r(x - .7, -20, 1.4, 4, fill='#000'); s.t(x, -21, n, 2); s._g((x, -23.5))
+    if back:                                           # одностороннего действия, воздух втягивает шток, пружина в поршневой полости выдвигает
+        s.l(*[(-3 + i * (px - 1) / 8, -11 if i % 2 else -4) for i in range(9)], w=THIN); s.l((0, 0), (0, 2)); s.l((-1.5, 2), (1.5, 2), (0, 4.5), close=True)
+        s.pin('B', w - 10, 0, dy=-1)
+        return
     s.pin('A', 0, 0, dx=-3.5, dy=-1)
     if double:
         s.pin('B', w - 10, 0, dy=-1)
 
 
 @symbol
-def throttle(s):
-    """Дроссель с обратным клапаном (воздух снизу вверх свободно): вставляется в вертикальную линию, 15 мм."""
+def throttle(s, kind='B'):
+    """Дроссель с обратным клапаном в вертикальной линии, 15 мм; цилиндр сверху. kind: 'B' — к цилиндру воздух идёт свободно, дросселируется выхлоп;
+    'A' — дросселируется подача, выхлоп свободный."""
     s.l((0, 0), (0, 15)); s.l((-2.5, 4), (-1, 7.5), (-2.5, 11)); s.l((2.5, 4), (1, 7.5), (2.5, 11)); s.arrow(-3, 11, 3, 4, THIN)
-    s.l((0, 2), (7, 2), (7, 5)); s.c(7, 6.3, 1.2); s.l((5.3, 7), (7, 8.6), (8.7, 7)); s.l((7, 8.6), (7, 13), (0, 13)); s.pin('2', 0, 0, False); s.pin('1', 0, 15, False)
+    s.l((0, 2), (7, 2), (7, 5)); s.l((7, 9.5), (7, 13), (0, 13))
+    if kind == 'B':
+        s.c(7, 6.3, 1.2); s.l((5.3, 7), (7, 8.6), (8.7, 7)); s.l((7, 8.6), (7, 9.5))
+    else:
+        s.l((7, 5), (7, 6)); s.l((5.3, 7.6), (7, 6), (8.7, 7.6)); s.c(7, 8.3, 1.2)
+    s.t(10.6, 8.2, kind, 2); s.pin('2', 0, 0, False); s.pin('1', 0, 15, False)
 
 
 @symbol
 def regulator(s, gauge=True):
     """Редуктор давления; вход снизу (0, 15), выход сверху (0, 0)."""
     s.l((0, 0), (0, 3)); s.r(-4, 3, 8, 8); s.arrow(0, 11, 0, 3); s.l((0, 11), (0, 15)); _spring(s, -4, 7, -1); s.arrow(-11, 10, -5, 3.5, THIN)
+    s.body = [-4, 3, 4, 11]
     if gauge:
         s.l((0, 1.5), (7, 1.5)); s.c(10, 1.5, 3); s.arrow(8.5, 3, 11.8, 0, THIN)
     s.pin('2', 0, 0, False); s.pin('1', 0, 15, False)
@@ -453,9 +532,10 @@ class Sheet:
         self.doc, self.title, self.kind, self.no = doc, title, kind, len(doc.sheets) + 1
         self.parts, self.wires, self.refs, self.texts, self.frames, self.nc = [], [], [], [], [], set()
 
-    def sym(self, kind, x, y, name='', text='', side='l', src='', **kw):
+    def sym(self, kind, x, y, /, name='', text='', side='l', src='', lab=(0, 0), **kw):
         """Поставить символ. side — где подпись: l, r, t, b. src — откуда взяты данные (файл, лист, «осмотр»)."""
         p = Part(self, kind, x, y, name, text, side, src, kw)
+        p.lab = lab                                    # сдвиг подписи, мм: когда обычное место занято
         self.parts.append(p)
         return p
 
@@ -498,14 +578,15 @@ class Sheet:
         out = []
         for t, z, b in rows:
             y += z * 1.25
-            out.append((x, y - z * .25, t, z, a, b))
+            out.append((x + p.lab[0], y - z * .25 + p.lab[1], t, z, a, b))
         return out
 
     def ref_label(self, r):
         """Текст перехода: имя и адреса парных стрелок."""
         to = list(dict.fromkeys(f'/{o.no}.{o.col(q["x"])}' for o in self.doc.sheets for q in o.refs if q['name'] == r['name'] and q is not r))
         to = [r['ext']] if r['ext'] else to
-        return r['name'] + (' ' + ' '.join(to[:3]) + ('…' if len(to) > 3 else '') if to else '')
+        k = 1 if r['d'] == 'l' else 2                # больше адресов не помещается: дальше — по спискам wires.csv
+        return r['name'] + (' ' + ' '.join(to[:k]) + ('…' if len(to) > k else '') if to else '')
 
     def all_texts(self):
         """Все надписи листа с рамками — для рисования и проверки наложений."""
@@ -602,7 +683,7 @@ class Doc:
     def xref(self, p):
         """Ссылки: у катушки — где контакты («13-14 /3.4»), у контакта и второго изображения — где главное."""
         at = lambda q: f'/{q.sheet.no}.{q.sheet.col(q.x)}'
-        o = self.same(p)
+        o = [] if p.kind == 'term' or p.sheet.kind == 'K' and p.name.isdigit() else self.same(p)      # номера звеньев кинематики на каждом листе свои
         if p.sh.main and any(not q.sh.main for q in o):
             return [f'{"-".join(q.sh.pins)} {at(q)}' for q in o if not q.sh.main] + [at(q) for q in o if q.sh.main]
         return [at(q) for q in o if q.sh.main][:2]
@@ -623,7 +704,7 @@ class Doc:
                 x0, y0, x1, y1 = p.bbox
                 if x0 < L or y0 < T or x1 > R or y1 > B:
                     e.append(pre + f'{p.name or p.kind} выходит за рамку')
-                if s.kind != 'K' and not p.name and p.kind not in ('pe', 'air', 'silencer', 'plug', 'throttle'):
+                if s.kind != 'K' and not p.name and p.kind not in ('pe', 'air', 'silencer', 'plug', 'throttle') and p.sh.pins:
                     e.append(pre + f'{p.kind} в {p.x, p.y} без обозначения')
             refs = {(r['x'], r['y']) for r in s.refs}
             for w in w0:
@@ -652,9 +733,14 @@ class Doc:
                 for j, o in enumerate(w0[:i]):
                     if any(on(q, a, b) for q in (w['p'][0], w['p'][-1]) for a, b in zip(o['p'], o['p'][1:])) or any(on(q, a, b) for q in (o['p'][0], o['p'][-1]) for a, b in zip(w['p'], w['p'][1:])):
                         net[find(i)] = find(j)
+            for p in s.parts:                       # клемма не меняет цепь: провода по обе её стороны — одна цепь
+                if p.kind == 'term':
+                    k = [i for i, w in enumerate(w0) if any(on(p[n], a, b) for n in ('1', '2') for a, b in zip(w['p'], w['p'][1:]))]
+                    for i in k[1:]:
+                        net[find(i)] = find(k[0])
             names = {}
             for i, w in enumerate(w0):
-                if w['n'] and w['n'] != '?':
+                if w['n'] and w['n'] != '?' and not w['n'].startswith('ø'):      # один диаметр трубки — ещё не одна линия
                     names.setdefault(find(i), set()).add(w['n'])
                     by_n.setdefault(w['n'], {}).setdefault(s.no, set()).add(find(i))
             e += [pre + f'на одной цепи разные номера: {", ".join(sorted(v))}' for v in names.values() if len(v) > 1]

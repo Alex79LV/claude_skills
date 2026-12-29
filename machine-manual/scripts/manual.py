@@ -8,7 +8,7 @@
 Код 1 — есть ошибки.
 
 Разметка: # раздел, ## подраздел, «1. » шаг, «   = » результат шага, «- » пункт, | таблица |, ![подпись](файл),
-> ОПАСНО: / ВНИМАНИЕ: / ВАЖНО: (en — DANGER: / CAUTION: / NOTE:) предупреждение, <!-- src: … --> источник раздела (не печатается).
+> ОПАСНО: / ВНИМАНИЕ: / ВАЖНО: (en — DANGER: / CAUTION: / NOTE:, lv — BĪSTAMI: / UZMANĪBU: / SVARĪGI:) предупреждение, <!-- src: … --> источник раздела (не печатается).
 """
 import base64
 import glob
@@ -20,11 +20,12 @@ import re
 import sys
 
 STEP_WORDS, TEXT_WORDS = 20, 25                          # предел слов в предложении шага и описания (как в ASD-STE100)
-WARN = {'ОПАСНО': 'd', 'ВНИМАНИЕ': 'c', 'ВАЖНО': 'n', 'DANGER': 'd', 'CAUTION': 'c', 'NOTE': 'n'}
+WARN = {'ОПАСНО': 'd', 'ВНИМАНИЕ': 'c', 'ВАЖНО': 'n', 'DANGER': 'd', 'CAUTION': 'c', 'NOTE': 'n', 'BĪSTAMI': 'd', 'UZMANĪBU': 'c', 'SVARĪGI': 'n'}
 # слова, после которых читатель не знает, что делать
 VAGUE = {'ru': ['при необходимости', 'по возможности', 'как правило', 'и т. д', 'и т.д', 'и т. п', 'желательно', 'соответствующ', 'надлежащ', 'в случае чего', 'некоторое время', 'убедитесь в исправности'],
-         'en': ['if necessary', 'if possible', 'as appropriate', 'etc.', 'should', 'might', 'some time', 'properly', 'and so on']}
-UI = {'ru': ['Содержание', 'Поиск', 'Тема', 'Печать'], 'en': ['Contents', 'Search', 'Theme', 'Print']}
+         'en': ['if necessary', 'if possible', 'as appropriate', 'etc.', 'should', 'might', 'some time', 'properly', 'and so on'],
+         'lv': ['ja nepieciešams', 'ja iespējams', 'pēc iespējas', 'utt.', 'kādu laiku', 'attiecīg']}
+UI = {'ru': ['Содержание', 'Поиск', 'Тема', 'Печать'], 'en': ['Contents', 'Search', 'Theme', 'Print'], 'lv': ['Saturs', 'Meklēt', 'Tēma', 'Drukāt']}
 
 
 def sections(folder, lang):
@@ -36,7 +37,7 @@ def shape(lines):
     """Скелет раздела для сравнения языков: заголовки, шаги, результаты, предупреждения, картинки, числа."""
     k, nums = [], []
     for s in lines:
-        m = re.match(r'(#+) |(\d+)\. |( +=) |> ([A-ZА-Я]+):|(!)\[|(- )|(\|)', s)
+        m = re.match(r'(#+) |(\d+)\. |( +=) |> ([A-ZĀ-ŽА-Я]+):|(!)\[|(- )|(\|)', s)
         if m:
             k.append(WARN.get(m[4], '?') if m[4] else 'step' if m[2] else 'res' if m[3] else 'img' if m[5] else 'item' if m[6] else 'row' if m[7] else m[1])
         if not s.startswith('<!--'):
@@ -63,10 +64,10 @@ def check(folder, langs, names):
                     if int(step[1]) != n_exp:
                         e.append(f'{at}:{i}: шаг {step[1]}, ожидался {n_exp}')
                     n_exp = int(step[1]) + 1
-                w = re.match(r'> ([A-ZА-Я]+): (.*)', t)
+                w = re.match(r'> ([A-ZĀ-ŽА-Я]+): (.*)', t)
                 if t.startswith('>') and (not w or w[1] not in WARN):
                     e.append(f'{at}:{i}: предупреждение должно начинаться с одного из слов {", ".join(WARN)}')
-                if w and re.match(r'\s*= |\d+\. ', next((x for x in lines[i:] if x.strip()), '')) is None and w[1] in ('ОПАСНО', 'DANGER') and re.match(r'\d+\. |\s+= ', prev):
+                if w and re.match(r'\s*= |\d+\. ', next((x for x in lines[i:] if x.strip()), '')) is None and WARN[w[1]] == 'd' and re.match(r'\d+\. |\s+= ', prev):
                     e.append(f'{at}:{i}: «{w[1]}» стоит после шага — поставить ДО действия, о котором предупреждает')
                 plain = re.sub(r'!?\[([^\]]*)\]\([^)]*\)|[*`]', r'\1', step[2] if step else w[2] if w else re.sub(r'^(= |- |#+ |\|)', '', t))
                 if not t.startswith(('|', '#', '!')):
@@ -139,7 +140,7 @@ def to_html(folder, lang, f, lines):
             if lst != 'ul':
                 close(); out.append('<ul>'); lst = 'ul'
             out.append(f'<li>{inline(t[2:])}</li>')
-        elif m := re.match(r'> ([A-ZА-Я]+): (.*)', t):
+        elif m := re.match(r'> ([A-ZĀ-ŽА-Я]+): (.*)', t):
             out.append(f'<div class="w {WARN.get(m[1], "n")}"><b>{m[1]}</b> {inline(m[2])}</div>')
         elif m := re.match(r'!\[([^\]]*)\]\(([^)]+)\)', t):
             p = os.path.join(folder, lang, m[2])
