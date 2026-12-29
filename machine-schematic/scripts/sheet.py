@@ -28,6 +28,7 @@ class Shape:
 
     def __init__(self):
         self.a, self.pins, self.box, self.main = [], {}, [0, 0, 0, 0], True
+        self.body = None                    # корпус без выводов — по нему провод идти не должен; None — вся рамка
 
     def _g(self, *p):
         """Расширить рамку точками."""
@@ -241,6 +242,27 @@ def v52(s, bistable=False, act='12'):
 
 
 @symbol
+def v42(s, on=False, pilot=True, back='12'):
+    """Распределитель 4/2 островной. (0, 0) — порт 4, (10, 0) — 2; снизу 1 (0) и 3 (10). on — в исходном положении станка катушка
+    включена (1→4, 2→3), линии стоят у её квадрата; иначе 1→2, 4→3. pilot — выводы питания управления 14p и 12p снизу; back: '12' — возврат воздухом, 'spring' — пружиной."""
+    y, x0 = 10, 0 if on else -15                       # x0 — левый край линий квадрата «включено»
+    s.r(x0 - 2.5, 0, 15, y); s.r(x0 + 12.5, 0, 15, y)
+    s.arrow(x0, y, x0, 0); s.arrow(x0 + 10, 0, x0 + 10, y); s.arrow(x0 + 15, y, x0 + 25, 0); s.arrow(x0 + 15, 0, x0 + 25, y)
+    a, b = x0 - 2.5, x0 + 27.5
+    s.r(a - 5, 2.5, 5, 5); s.l((a - 5, 2.5), (a, 5), (a - 5, 7.5), w=THIN); s.r(a - 10, 3.5, 5, 3); s.l((a - 10, 6.5), (a - 5, 3.5), w=THIN); s.t(a - 7.5, 10, '14', 1.8)
+    if back == 'spring':
+        _spring(s, b, 5)
+    else:
+        s.r(b, 2.5, 5, 5); s.l((b + 5, 2.5), (b, 5), (b + 5, 7.5), w=THIN); s.t(b + 5.2, 10, '12', 1.8)
+    if pilot:
+        s.l((a - 2.5, 7.5), (a - 2.5, 15), w=THIN); s.pin('14p', a - 2.5, 15, False)
+        if back != 'spring':
+            s.l((b + 2.5, 7.5), (b + 2.5, 15), w=THIN); s.pin('12p', b + 2.5, 15, False)
+    s.body = [a - 10, 0, b + 5, y]
+    s.pin('4', 0, 0, dy=-1); s.pin('2', 10, 0, dx=2.4, dy=-1); s.pin('1', 0, y, dx=-2, dy=2.4); s.pin('3', 10, y, dx=-2, dy=2.4)
+
+
+@symbol
 def v32(s, nc=True):
     """Распределитель 3/2 с пружиной: порт 2 сверху (0, 0), снизу 1 (0) и 3 (5). nc — в исходном закрыт (2→3)."""
     y = 10
@@ -253,12 +275,15 @@ def v32(s, nc=True):
 
 
 @symbol
-def cyl(s, double=True, ext=False, spring=False, w=40):
-    """Цилиндр лёжа: порты снизу A (0, 0) у крышки и B (w - 10, 0) у штока. ext — шток выдвинут в исходном; spring — возврат пружиной."""
+def cyl(s, double=True, ext=False, spring=False, w=40, sens=()):
+    """Цилиндр лёжа: порты снизу A (0, 0) у крышки и B (w - 10, 0) у штока. ext — шток выдвинут в исходном; spring — возврат пружиной;
+    sens — датчики на корпусе: [(x от порта A, обозначение), …], сам датчик — на электрической схеме."""
     s.r(-5, -15, w, 15); px = w - 15 if ext else 3
     s.r(px - 1.5, -15, 3, 15, fill='#000'); s.l((px + 1.5, -8.4), (w + (20 if ext else 8), -8.4)); s.l((px + 1.5, -6.6), (w + (20 if ext else 8), -6.6))
     if spring:
         s.l(*[(px + 2 + i * (w - 7 - px) / 8, -11 if i % 2 else -4) for i in range(9)], w=THIN)
+    for x, n in sens:
+        s.r(x - .7, -20, 1.4, 4, fill='#000'); s.t(x, -21, n, 2)
     s.pin('A', 0, 0, dx=-3.5, dy=-1)
     if double:
         s.pin('B', w - 10, 0, dy=-1)
@@ -299,9 +324,10 @@ def silencer(s):
 
 
 @symbol
-def plug(s):
-    """Заглушка."""
-    s.l((0, 0), (0, 2)); s.l((-1.5, .5), (1.5, 3.5)); s.l((1.5, .5), (-1.5, 3.5)); s.pin('1', 0, 0, False)
+def plug(s, up=False):
+    """Заглушка; up — вывод снизу, сама заглушка над ним."""
+    d = -1 if up else 1
+    s.l((0, 0), (0, 2 * d)); s.l((-2, 2 * d), (2, 2 * d), w=.5); s.pin('1', 0, 0, False)
 
 
 @symbol
@@ -312,8 +338,10 @@ def pswitch(s):
 
 # --- кинематика: вал горизонтально, движение слева направо от двигателя (ГОСТ 2.703-2011: валы — линия s, остальное — s/2)
 @symbol
-def k_motor(s):
-    """Двигатель на схеме; вал справа (0, 0)."""
+def k_motor(s, rear=False):
+    """Двигатель на схеме; вал справа (0, 0); rear — вывод '0' заднего конца вала (-20, 0)."""
+    if rear:
+        s.l((-20, 0), (-17, 0), w=THICK); s.pin('0', -20, 0, False)
     s.c(-10, 0, 7); s.t(-10, 1.5, 'M', 4.5); s.l((-3, 0), (0, 0), w=THICK); s.pin('1', 0, 0, False)
 
 
@@ -423,7 +451,7 @@ class Sheet:
 
     def __init__(self, doc, title, kind):
         self.doc, self.title, self.kind, self.no = doc, title, kind, len(doc.sheets) + 1
-        self.parts, self.wires, self.refs, self.texts, self.nc = [], [], [], [], set()
+        self.parts, self.wires, self.refs, self.texts, self.frames, self.nc = [], [], [], [], [], set()
 
     def sym(self, kind, x, y, name='', text='', side='l', src='', **kw):
         """Поставить символ. side — где подпись: l, r, t, b. src — откуда взяты данные (файл, лист, «осмотр»)."""
@@ -431,18 +459,23 @@ class Sheet:
         self.parts.append(p)
         return p
 
-    def wire(self, *pts, n='', w=None, dash='', src='', label=True):
-        """Провод или труба: точки по порядку, повороты — прямым углом (сначала по вертикали). n — номер. Кинематика: вал, w=THICK."""
+    def wire(self, *pts, n='', w=None, dash='', src='', label=True, at=.5):
+        """Провод или труба: точки по порядку, повороты — прямым углом (сначала по вертикали). n — номер, at — где он на самом длинном отрезке (0…1). Кинематика: вал, w=THICK."""
         q = [tuple(pts[0])]
         for x, y in pts[1:]:
             if x != q[-1][0] and y != q[-1][1]:
                 q.append((q[-1][0], y))
             q.append((x, y))
-        self.wires.append(dict(p=q, n=str(n), w=w or (MID if self.kind != 'K' else THICK), dash=dash, src=src, label=label))
+        self.wires.append(dict(p=q, n=str(n), w=w or (MID if self.kind != 'K' else THICK), dash=dash, src=src, label=label, at=at))
 
-    def ref(self, x, y, name, d='r'):
-        """Переход на другой лист: стрелка в точке (x, y) в сторону d (l, r, u, d); парная стрелка с тем же name печатается адресом."""
-        self.refs.append(dict(x=x, y=y, name=str(name), d=d))
+    def frame(self, x, y, w, h, text=''):
+        """Граница узла (клапанный остров, пульт, голова): штрихпунктирная рамка с подписью в левом верхнем углу."""
+        self.frames.append((x, y, w, h, text))
+
+    def ref(self, x, y, name, d='r', ext=''):
+        """Переход на другой лист: стрелка в точке (x, y) в сторону d (l, r, u, d); парная стрелка с тем же name печатается адресом.
+        ext — адрес вне комплекта (лист другой схемы) вместо пары."""
+        self.refs.append(dict(x=x, y=y, name=str(name), d=d, ext=ext))
 
     def text(self, x, y, s, z=2.5, a='start', bold=False):
         """Надпись; строки через \\n."""
@@ -471,11 +504,13 @@ class Sheet:
     def ref_label(self, r):
         """Текст перехода: имя и адреса парных стрелок."""
         to = list(dict.fromkeys(f'/{o.no}.{o.col(q["x"])}' for o in self.doc.sheets for q in o.refs if q['name'] == r['name'] and q is not r))
+        to = [r['ext']] if r['ext'] else to
         return r['name'] + (' ' + ' '.join(to[:3]) + ('…' if len(to) > 3 else '') if to else '')
 
     def all_texts(self):
         """Все надписи листа с рамками — для рисования и проверки наложений."""
         o = [t for p in self.parts for t in self.labels(p)]
+        o += [(x + 2, y + 5, t, 2.8, 'start', True) for x, y, w, h, t in self.frames if t]
         for x, y, s, z, a, b in self.texts:
             o += [(x, y + i * z * 1.3, t, z, a, b) for i, t in enumerate(s.split('\n'))]
         for r in self.refs:
@@ -485,7 +520,7 @@ class Sheet:
             if w['n'] and w['label']:
                 i = max(range(len(w['p']) - 1), key=lambda k: abs(w['p'][k][0] - w['p'][k + 1][0]) + abs(w['p'][k][1] - w['p'][k + 1][1]))
                 (x1, y1), (x2, y2) = w['p'][i], w['p'][i + 1]
-                o.append(((x1 + x2) / 2 + (.8 if x1 == x2 else 0), (y1 + y2) / 2 + (.8 if x1 == x2 else -.8), w['n'], 2.2, 'start' if x1 == x2 else 'middle', False))
+                o.append((x1 + (x2 - x1) * w['at'] + (.8 if x1 == x2 else 0), y1 + (y2 - y1) * w['at'] + (.8 if x1 == x2 else -.8), w['n'], 2.2, 'start' if x1 == x2 else 'middle', False))
         return o
 
     @staticmethod
@@ -525,6 +560,8 @@ class Sheet:
         tx(L + 3, B + 9, d.name, 4.5, b=True); tx(L + 3, B + 17, f'{d.words[0]}: {d.rev}   {d.date}', 3); tx(L + 3, B + 22, d.note, 2.4)
         tx(153, B + 9, self.title, 4.2, b=True); tx(153, B + 17, d.words[1 + 'EPK'.index(self.kind)], 3)
         tx(303, B + 9, d.number, 4.2); tx(373, B + 9, f'{d.words[4]} {self.no} / {n}', 4)
+        for x, y, w, h, _ in self.frames:
+            o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="none" stroke="#000" stroke-width=".5" stroke-dasharray="8 1.5 1.5 1.5"/>')
         for w in self.wires:
             q = 'L'.join(f'{x:g} {y:g}' for x, y in w['p'])
             o.append(f'<path d="M{q}" fill="none" stroke="#000" stroke-width="{w["w"]}"' + (f' stroke-dasharray="{w["dash"]}"' if w['dash'] else '') + '/>')
@@ -601,7 +638,8 @@ class Doc:
                         if on(q, i, j) and q not in (a, b) and not any(q in (o['p'][0], o['p'][-1]) for o in w0 if o is not w):
                             e.append(pre + f'провод {w["n"] or a} проходит через вывод {pp[0][0].name}:{pp[0][1]} — соединён или нет?')
                     for p in s.parts:
-                        x0, y0, x1, y1 = p.bbox
+                        k = p.sh.body or p.sh.box
+                        x0, y0, x1, y1 = k[0] + p.x, k[1] + p.y, k[2] + p.x, k[3] + p.y
                         if min(i[0], j[0]) < x1 - 1 and max(i[0], j[0]) > x0 + 1 and min(i[1], j[1]) < y1 - 1 and max(i[1], j[1]) > y0 + 1 and s.kind != 'K':
                             e.append(pre + f'провод {w["n"] or a} идёт по символу {p.name or p.kind}')
             if s.kind != 'K':
@@ -631,10 +669,13 @@ class Doc:
                 e += [pre + f'надписи «{t[2]}» и «{tt[j][2]}» наложены' for j in range(i) if hit(bb[i], bb[j])]
                 e += [pre + f'надпись «{t[2]}» на символе {p.name or p.kind}' for p in s.parts if hit(bb[i], p.bbox, .5)]
                 e += [pre + f'надпись «{t[2]}» на проводе {w["n"]}' for w in w0 for a, b in zip(w['p'], w['p'][1:]) if hit(bb[i], (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])), -.05)]
-                if '?' in t[2]:
+                e += [pre + f'надпись «{t[2]}» на рамке узла «{f[4]}»' for f in s.frames for a, b in (((f[0], f[1]), (f[0] + f[2], f[1])), ((f[0], f[1] + f[3]), (f[0] + f[2], f[1] + f[3])), ((f[0], f[1]), (f[0], f[1] + f[3])), ((f[0] + f[2], f[1]), (f[0] + f[2], f[1] + f[3]))) if hit(bb[i], (a[0], a[1], b[0], b[1]), -.05)]
+                if '?' in t[2] and t[2] != '?':
                     todo.append(f'лист {s.no}.{s.col(t[0])}: {t[2]}')
+            at = {p[n]: f'{p.name}:{n}' for p in s.parts for n in p.sh.pins if p.name} | {(r['x'], r['y']): r['name'] for r in s.refs}
+            todo += [f'лист {s.no}.{s.col(w["p"][0][0])}: номер провода {at.get(w["p"][0], "узел")} — {at.get(w["p"][-1], "узел")}' for w in w0 if w['n'] == '?' and w['label']]
             for r in s.refs:
-                if sum(q['name'] == r['name'] for o in self.sheets for q in o.refs) < 2:
+                if not r['ext'] and sum(q['name'] == r['name'] for o in self.sheets for q in o.refs) < 2:
                     e.append(pre + f'переход «{r["name"]}» без пары')
         e += [f'контакт {n[0]}:{n[1]} занят дважды (листы {v})' for n, v in used.items() if len(v) > 1]
         for s in self.sheets:
