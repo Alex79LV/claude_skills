@@ -1,0 +1,2 @@
+# Скрипты bash — всегда с LF: git на Windows (core.autocrlf) при клонировании поставил бы CRLF, и bash их не выполнит.
+*.sh text eol=lf

@@ -1,0 +1,23 @@
+# Проекты Simplicity Studio 6: файлы, которые студия или slc создают заново (навык silabs-firmware).
+# Файл один на все проекты в этой папке, поэтому шаблоны со слешем начинаются с **/ (иначе действуют только рядом с ним).
+# config/ сюда не добавлять: настройки компонентов восстановить нельзя.
+autogen/
+simplicity_sdk*/
+.projectlinkstore
+.uceditor/
+*.conf
+trashed_modified_files/
+artifact/
+artifacts/
+# launch.json и tasks.json — с нашими настройками отладки и задачами, остальное VS Code создаёт сам.
+**/.vscode/*
+!**/.vscode/launch.json
+!**/.vscode/tasks.json
+**/cmake_gcc/build/
+**/cmake_gcc/CMakePresets.json
+# *.cmake создаёт генератор (autogen_toolchain.cmake — с путями этого ПК). Исключения — файлы, которые правят руками:
+# свои файлы CMake называть *_custom.cmake, иначе git их не увидит.
+**/cmake_gcc/*.cmake
+!**/cmake_gcc/toolchain.cmake
+!**/cmake_gcc/*_project.cmake
+!**/cmake_gcc/*_custom.cmake
