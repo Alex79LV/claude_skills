@@ -14,8 +14,8 @@ name=$(sed -n 's/^project_name: *//p' "$slcp" | tr -d '\r"' | head -1)
 log=$(mktemp)
 bash "$here/slc.sh" generate "$slcp" -tlcn gcc -o vscode,cmake -cpproj > "$log" 2>&1 || { cat "$log"; exit 1; }
 cd "$dir/cmake_gcc"
-"$(where cmake)/bin/cmake.exe" --workflow --preset project > "$log" 2>&1 || { grep -iE "error|warning:" "$log" || tail -20 "$log"; exit 1; }
-grep "warning:" "$log" || true
+"$(where cmake)/bin/cmake.exe" --workflow --preset project > "$log" 2>&1 || { { grep -iE "error|warning:" "$log" || tail -20 "$log"; } | sed "s|$dir/||g"; exit 1; }
+grep "warning:" "$log" | sed "s|$dir/||g" || true
 
 out="build/base/$name"
 gcc="$(where gcc-arm-none-eabi)/bin/arm-none-eabi-"
