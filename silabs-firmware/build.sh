@@ -18,8 +18,8 @@ gcc+="/bin/arm-none-eabi-"
 
 log=$(mktemp)
 bash "$here/slc.sh" generate "$slcp" -tlcn gcc -o vscode,cmake -cpproj > "$log" 2>&1 || { cat "$log"; exit 1; }
-# Непонятый вывод генератор выбрасывает из config/ с кодом возврата 0. CTS/RTS без проводов — обычный шум.
-lost=$(grep "Location mismatch" "$log" | grep -vE "for (CTS|RTS)" | sort -u || true)
+# Непонятый вывод генератор выбрасывает из config/ с кодом возврата 0. CTS/RTS и PTI без проводов — обычный шум.
+lost=$(grep "Location mismatch" "$log" | grep -vE "for (CTS|RTS|DCLK|DFRAME|DOUT)" | sort -u || true)
 [ -z "$lost" ] || { echo "ВНИМАНИЕ: генератор не понял выводы — порт пишется только SL_GPIO_PORT_x:"; echo "$lost"; }
 
 cd "$dir/cmake_gcc"
