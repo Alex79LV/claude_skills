@@ -1,0 +1,16 @@
+{
+ "id": "example", "brand": "Stream", "title": {"ru": "Поток изнутри", "en": "Stream from the inside"},
+ "lead": {"ru": "Образец справочника по коду: один раздел, одна таблица операций.", "en": "A sample code handbook: one chapter, one operation table."},
+ "about": {"ru": "<p>Собрано из учебного примера навыка.</p>", "en": "<p>Built from the skill’s sample code.</p>"},
+ "repo": "", "code": ["core", "dev"], "skip": "", "order": ["core"],
+ "modules": {"core": {"label": {"ru": "Поток", "en": "Stream"}, "g": 0}, "dev": {"label": {"ru": "Устройства", "en": "Devices"}, "g": 2}},
+ "layers": [
+  {"n": {"ru": "Ядро примера", "en": "Sample core"}, "b": [{"id": "core", "label": {"ru": "Поток", "en": "Stream"}, "sub": {"ru": "открыть, читать", "en": "open, read"}, "href": "#/s/core", "g": 0, "mods": ["core"]}]},
+  {"gate": {"ru": "Таблица dev_ops", "en": "The dev_ops table"}, "href": "#/ops"},
+  {"n": {"ru": "Устройства", "en": "Devices"}, "b": [{"id": "dev", "label": {"ru": "Память и порт", "en": "Memory and port"}, "sub": {"ru": "mem, port", "en": "mem, port"}, "href": "#/ops", "g": 2, "mods": ["dev"]}]}
+ ],
+ "tables": [{"id": "dev", "title": {"ru": "Операции устройства", "en": "Device operations"},
+   "text": {"ru": "Поток вызывает <code>ops-&gt;read</code>, а какая функция выполнится, решает таблица устройства.", "en": "The stream calls <code>ops-&gt;read</code>; the device table decides which function runs."},
+   "struct": "core/stream.h#dev_ops", "call": "\\bops->(\\w+)\\s*\\(",
+   "impl": [["dev/mem.c", "mem_ops", "mem"], ["dev/port.c", "port_ops", "port"]]}]
+}

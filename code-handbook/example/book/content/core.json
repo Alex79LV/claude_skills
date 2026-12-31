@@ -1,0 +1,20 @@
+{
+ "id": "core", "title": {"ru": "Как читает поток", "en": "How the stream reads"},
+ "summary": {"ru": "Поток прячет устройство за таблицей функций.", "en": "The stream hides the device behind a table of functions."},
+ "topics": [{"id": "read", "title": {"ru": "Чтение", "en": "Reading"}, "body": {
+   "ru": "<p>{{core/stream.c#stream_read}} проверяет поток и вызывает операцию <code>read</code> устройства. Ноль байт — конец данных: ставится {{core/stream.h#eof}}.</p>",
+   "en": "<p>{{core/stream.c#stream_read}} checks the stream and calls the device’s <code>read</code>. Zero bytes mean the end of data: {{core/stream.h#eof}} is set.</p>"}}],
+ "diagrams": [{"id": "path", "title": {"ru": "Путь чтения", "en": "Read path"}, "nodes": [
+   {"id": "r", "c": 0, "r": 0, "label": {"ru": "reader_count", "en": "reader_count"}, "g": 0, "text": {"ru": "Считает строки.", "en": "Counts lines."}, "ref": "core/stream.c#reader_count"},
+   {"id": "s", "c": 1, "r": 0, "label": {"ru": "stream_read", "en": "stream_read"}, "g": 0, "text": {"ru": "Общая часть.", "en": "The common part."}, "ref": "core/stream.c#stream_read"},
+   {"id": "m", "c": 2, "r": 0, "label": {"ru": "mem_read", "en": "mem_read"}, "g": 2, "text": {"ru": "Копирует из памяти.", "en": "Copies from memory."}, "ref": "dev/mem.c#mem_read"}],
+   "edges": [{"a": "r", "b": "s"}, {"a": "s", "b": "m", "label": {"ru": "ops->read", "en": "ops->read"}, "dash": true}]}],
+ "flows": [{"id": "count", "title": {"ru": "Подсчёт строк", "en": "Counting lines"}, "intro": {"ru": "<p>Один байт за раз.</p>", "en": "<p>One byte at a time.</p>"},
+   "lanes": [{"id": "a", "label": {"ru": "Читатель", "en": "Reader"}}, {"id": "b", "label": {"ru": "Поток", "en": "Stream"}}],
+   "steps": [{"lane": "a", "title": {"ru": "Просит байт", "en": "Asks for a byte"}, "text": {"ru": "Цикл идёт, пока приходит ровно один байт.", "en": "The loop runs while exactly one byte arrives."}, "ref": "core/stream.c#reader_count"},
+    {"lane": "b", "title": {"ru": "Проверяет поток", "en": "Checks the stream"}, "text": {"ru": "Без таблицы или до открытия вернётся −1.", "en": "Without a table or before opening, −1 is returned."}, "ref": "core/stream.c#check"}]}],
+ "structs": [{"n": "stream", "ref": "core/stream.h#stream", "text": {"ru": "Открытый поток.", "en": "An open stream."}, "fields": [{"n": "ops", "text": {"ru": "Операции устройства", "en": "Device operations"}, "to": "dev_ops"}, {"n": "eof", "text": {"ru": "Данные кончились", "en": "No more data"}}]}],
+ "files": {"core/stream.c": {"ru": "Общая часть потока", "en": "The common part of the stream"}},
+ "glossary": [{"t": "таблица операций (operation table)", "ru": "Структура из указателей на функции.", "en": "A struct of function pointers."}],
+ "quiz": [{"q": {"ru": "Что вернёт stream_read до открытия?", "en": "What does stream_read return before opening?"}, "o": [{"ru": "0", "en": "0"}, {"ru": "−1", "en": "−1"}, {"ru": "1", "en": "1"}, {"ru": "Зависнет", "en": "It hangs"}], "a": 1, "why": {"ru": "check() не пропустит неоткрытый поток.", "en": "check() rejects a stream that is not open."}}]
+}

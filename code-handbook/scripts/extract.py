@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Извлекает из исходников SVR4 факты для справочника и пишет их в JSON.
+"""Извлекает из кода на C факты для справочника: функции, граф вызовов, структуры, таблицы указателей, дерево папок.
 
-Запуск:  python -I -X utf8 extract.py <корень исходников> <куда писать auto.json> [names.json]
+Запуск:  python -I -X utf8 extract.py <корень исходников> <справочник/site.json> <справочник/data/auto.json> [names.json]
 
-Только ЧИТАЕТ исходники. Все связи в справочнике (кто кого вызывает, какая команда с какой библиотекой
-собирается, какие поля у структуры) берутся отсюда, а не набираются руками: так их можно пересчитать и проверить.
+ЧИТАЕТ исходники и site.json (поля code, skip, tables — см. SITE.md навыка), ПИШЕТ auto.json.
+names.json — настоящие имена файлов {имя на диске: имя в репозитории}, если при распаковке их пришлось менять.
 
 Что здесь приближённо и почему:
-* Разбор C — не компилятор, а поиск определений и вызовов по тексту. Ветки #ifdef читаются все сразу, поэтому
-  в граф попадают и вызовы, которые в конкретной сборке выключены.
-* Имена static-функций повторяются в разных файлах: вызов привязывается сначала к своему файлу, затем к своей
-  папке, затем к единственному внешнему определению. Неоднозначный вызов не угадывается, а отбрасывается и считается.
-* Косвенные вызовы (VOP_READ, s_ops->fault, CL_TICK…) в граф calls не входят: они лежат отдельно в ind, а их цели —
-  в таблицах «операция × реализация», разобранных из самих таблиц указателей. bdevsw/cdevsw, qi_putp и таймауты
-  так разобрать нельзя, на странице об этом сказано.
+* Это не компилятор, а поиск определений и вызовов по тексту. Ветки #ifdef читаются все сразу, поэтому в граф
+  попадают и вызовы, выключенные в конкретной сборке. Вызовы внутри макросов и из ассемблера не видны.
+* Имена static-функций повторяются: вызов привязывается к своему файлу, затем к своей папке, затем к единственному
+  внешнему определению. Неоднозначный вызов не угадывается, а отбрасывается и считается.
+* Косвенные вызовы лежат отдельно (ind), их цели — в таблицах «операция × реализация» из site.tables.
+Понимает C старого (K&R) и нового стиля. Классы и шаблоны C++ — нет.
 """
 import collections
 import json
@@ -21,9 +20,9 @@ import os
 import re
 import sys
 
-KERNEL = 'uts/i386'
 KEYWORDS = set('if while for switch return sizeof do else case goto defined int char void struct union unsigned '
-               'long short register static extern volatile const enum typedef float double signed'.split())
+               'long short register static extern volatile const enum typedef float double signed inline '
+               '_Static_assert static_assert asm __asm __asm__ _Alignas __attribute__ __declspec'.split())
 
 
 def read(path):
@@ -39,11 +38,15 @@ def clean(src):
     """
     def blank(m):
         return re.sub(r'[^\n]', ' ', m.group(0))
-    src = re.sub(r'/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', blank, src, flags=re.S)
-    return re.sub(r'^[ \t]*#(?:[^\n]*\\\n)*[^\n]*', blank, src, flags=re.M)
+    src = re.sub(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', blank, src, flags=re.S)
+    src = re.sub(r'^[ \t]*#(?:[^\n]*\\\n)*[^\n]*', blank, src, flags=re.M)
+    # атрибуты перед именем функции мешают узнать заголовок, а скобка extern "C" { прячет всё, что внутри неё
+    src = re.sub(r'\b(?:__attribute__|__declspec)\s*\((?:[^()]|\([^()]*(?:\([^()]*\)[^()]*)*\))*\)', blank, src)
+    return re.sub(r'\bextern\s*\{', blank, src)
 
 
-CAND = re.compile(r'^(?:[A-Za-z_][\w \t*]*?[ \t*])?([A-Za-z_]\w*)[ \t]*\(', re.M)
+# отступ допустим: на месте вырезанного __attribute__ остаются пробелы
+CAND = re.compile(r'^[ \t]*(?:[A-Za-z_][\w \t*]*?[ \t*])?([A-Za-z_]\w*)[ \t]*\(', re.M)
 
 
 def header(seg):
@@ -173,230 +176,140 @@ def declared(decl, line):
     return out
 
 
-def structs(src, path):
-    """Структуры заголовка: имя, строка, поля (имя, объявление, строка)."""
-    txt = clean(src)
-    res = []
-    for m in re.finditer(r'\b(struct|union)\s+(\w+)\s*\{', txt):
-        e = block_end(txt, m.end() - 1)
-        fs = list({f[0]: f for f in fields(txt, m.end(), e)}.values())     # ветки __STDC__ и K&R повторяют поля
-        res.append({'n': m.group(2), 'k': m.group(1), 'p': path, 'l': txt.count('\n', 0, m.start()) + 1,
-                    'e': txt.count('\n', 0, e) + 1, 'f': fs})
-    # #ifdef даёт два варианта одной структуры в одном файле (queue в stream.h) — оставляем более полный
+def structs(txt, path):
+    """Структуры файла (txt — после clean): имя, строка, поля. Безымянная «typedef struct {…} имя_t;» идёт под именем типа."""
     best = {}
-    for x in res:
-        if x['n'] not in best or len(x['f']) > len(best[x['n']]['f']):
-            best[x['n']] = x
+    for m in re.finditer(r'\b(struct|union)\s*(\w*)\s*\{', txt):
+        e = block_end(txt, m.end() - 1)
+        name = m.group(2)
+        if not name:
+            t = re.match(r'\s*(\w+)\s*(?:,[^;]*)?;', txt[e + 1:e + 200])
+            if not t or not re.search(r'\btypedef\s*$', txt[max(0, m.start() - 40):m.start()]):
+                continue
+            name = t.group(1)
+        fs = list({f[0]: f for f in fields(txt, m.end(), e)}.values())
+        # #ifdef даёт два варианта одной структуры в одном файле — оставляем более полный
+        if fs and (name not in best or len(fs) > len(best[name]['f'])):
+            best[name] = {'n': name, 'k': m.group(1), 'p': path, 'l': txt.count('\n', 0, m.start()) + 1, 'f': fs}
     return list(best.values())
 
 
-def optable(src, txt, var):
-    """Позиционная таблица указателей: список имён в порядке полей и строка начала."""
-    m = re.search(r'\b' + var + r'\s*=\s*\{', txt)
-    body = txt[m.end():txt.index('}', m.end())]
-    names = [re.sub(r'\([^()]*\(\s*\*?\s*\)\s*\([^()]*\)\s*\)|[&\s]', '', x) for x in body.split(',')]
-    return [x for x in names if x], txt.count('\n', 0, m.start()) + 1
+def optable(txt, var, ops):
+    """Значения таблицы указателей var в порядке операций ops и строка начала. Понимает позиционную запись и «.имя = функция»."""
+    m = re.search(r'\b' + re.escape(var) + r'\s*(?:\[[^]]*\]\s*)?=\s*\{', txt)
+    if not m:
+        raise SystemExit('таблица %s не найдена' % var)
+    body = txt[m.end():block_end(txt, m.end() - 1)]
+    named = dict(re.findall(r'\.\s*(\w+)\s*=\s*&?\s*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)\s*)?(\w+)', body))
+    line = txt.count('\n', 0, m.start()) + 1
+    if named:
+        return [named.get(o, '—') for o in ops], line
+    v = [re.sub(r'\([^()]*(?:\([^()]*\)[^()]*)*\)|[&\s]', '', x) for x in body.split(',')]
+    v = [x for x in v if x]
+    if len(v) != len(ops):
+        print('ВНИМАНИЕ: в таблице %s значений %d, операций %d — проверьте, не сдвинуты ли позиции' % (var, len(v), len(ops)))
+    return (v + ['—'] * len(ops))[:len(ops)], line
 
 
 def main():
-    root, out = sys.argv[1], sys.argv[2]
-    real = json.load(open(sys.argv[3], encoding='utf-8')) if len(sys.argv) > 3 else {}
+    root, site = sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8'))
+    real = json.load(open(sys.argv[4], encoding='utf-8')) if len(sys.argv) > 4 else {}
+    skip = re.compile(site['skip']) if site.get('skip') else None
+    code = tuple(x.rstrip('/') + '/' for x in site['code'])
     files = []
     for r, d, f in os.walk(root):
-        d.sort()
-        for x in sorted(f):
-            p = os.path.relpath(os.path.join(r, x), root).replace('\\', '/')
-            files.append(p)
+        d[:] = sorted(x for x in d if x != '.git')
+        files += [os.path.relpath(os.path.join(r, x), root).replace('\\', '/') for x in sorted(f)]
+    files = [p for p in files if not (skip and skip.search(p))]
 
-    # --- дерево папок: число файлов и строк, языки ---
-    tree = collections.defaultdict(lambda: [0, 0, collections.Counter()])
+    # --- дерево папок: число файлов и строк; двоичные файлы (есть нулевой байт) в строки не считаются ---
+    tree = collections.defaultdict(lambda: [0, 0])
     for p in files:
-        n = read(os.path.join(root, p)).count('\n')
-        ext = os.path.splitext(p)[1].lower() or '-'
+        t = read(os.path.join(root, p))
+        n = 0 if '\0' in t[:4096] else t.count('\n')
         parts = p.split('/')[:-1]
-        for k in range(0, min(len(parts), 5) + 1):
-            t = tree['/'.join(parts[:k])]
-            t[0] += 1
-            t[1] += n
-            t[2][ext] += n
-    tree = {k: [v[0], v[1], dict(v[2].most_common(3))] for k, v in tree.items()}
+        for k in range(len(parts) + 1):
+            tree['/'.join(parts[:k])][0] += 1
+            tree['/'.join(parts[:k])][1] += n
 
-    # --- функции ядра и граф вызовов ---
-    kfiles = [p for p in files if p.startswith(KERNEL + '/') and p.endswith(('.c', '.s', '.h'))]
-    funcs, bodies, incs, texts = [], [], collections.defaultdict(list), {}
-    for p in kfiles:
-        src = read(os.path.join(root, p))
-        for m in re.finditer(r'^\s*#\s*include\s+["<]([^">]+)[">]', src, re.M):
-            incs[p].append(m.group(1))
-        if p.endswith('.h') or '/boot/' in p or '/fp/' in p or '/tool/' in p:
-            continue            # загрузчик — отдельная программа, эмулятор FPU — отдельный модуль: в граф ядра не входят
-        if p.endswith('.s'):
-            for n, l in asm_functions(src):
-                funcs.append({'n': n, 'p': p, 'l': l, 's': 0, 'asm': 1})
-                bodies.append(None)
+    # --- функции и структуры ---
+    funcs, bodies, st, texts = [], [], [], {}
+    for p in files:
+        if not (p.startswith(code) or '/' in code) or not p.lower().endswith(('.c', '.h', '.s')):
             continue
-        txt = clean(src)
-        texts[p] = (src, txt)
-        for n, l, a, b, st in functions(txt):
-            funcs.append({'n': n, 'p': p, 'l': l, 's': int(st)})
-            bodies.append(txt[a:b])
-    byname = collections.defaultdict(list)
+        src = read(os.path.join(root, p))
+        if p.lower().endswith('.s'):
+            for n, l in asm_functions(src):
+                funcs.append([n, p, l, 0])
+                bodies.append('')
+            continue
+        txt = texts[p] = clean(src)
+        st += structs(txt, p)
+        for n, l, a, b, static in functions(txt):
+            # inline в заголовке виден всем, кто его подключил: static здесь не ограничивает вызовы одним файлом
+            funcs.append([n, p, l, int(static and not p.lower().endswith('.h'))])
+            bodies.append(LOCAL_DECL.sub('', txt[a:b]))
+
+    # --- прямые вызовы ---
+    byname = collections.defaultdict(dict)
     for i, f in enumerate(funcs):
-        byname[f['n']].append(i)
-    # Заглушка master.d (модуль не включён в ядро) уступает настоящей функции; варианты #ifdef в одном файле — одно определение
-    for n, c in byname.items():
-        if any('/master.d/' not in funcs[j]['p'] and not funcs[j]['s'] for j in c):
-            c = [j for j in c if '/master.d/' not in funcs[j]['p']]
-        seen = {}
-        for j in c:
-            seen.setdefault((funcs[j]['p'], funcs[j]['s']), j)
-        byname[n] = list(seen.values())
-    amb = collections.Counter()
-    calls = []
+        byname[f[0]].setdefault((f[1], f[3]), i)        # варианты #ifdef в одном файле — одно определение
+    # Два внешних определения одного имени: заглушка (site.weak) уступает настоящей функции, копия в заголовке — функции из .c
+    weak = re.compile(site['weak']) if site.get('weak') else None
+    for c in byname.values():
+        for loses in (lambda p: bool(weak and weak.search(p)), lambda p: p.lower().endswith('.h')):
+            if any(not loses(p) and not st2 for p, st2 in c):
+                for k in [k for k in c if loses(k[0]) and not k[1]]:
+                    del c[k]
+    amb, calls = collections.Counter(), []
     for i, f in enumerate(funcs):
         got = []
-        if bodies[i]:
-            for n in dict.fromkeys(re.findall(r'(?<![\w.>])([A-Za-z_]\w*)\s*\(', LOCAL_DECL.sub('', bodies[i]))):
-                c = byname.get(n)
-                if not c or n in KEYWORDS:
-                    continue
-                same = [j for j in c if funcs[j]['p'] == f['p']]
-                fold = [j for j in c if os.path.dirname(funcs[j]['p']) == os.path.dirname(f['p']) and not funcs[j]['s']]
-                ext = [j for j in c if not funcs[j]['s']]
-                pick = same or (fold if len(fold) == 1 else None) or (ext if len(ext) == 1 else None)
-                if pick:
-                    if pick[0] != i:
-                        got.append(pick[0])
-                elif ext:
-                    amb[n] += 1
+        for n in dict.fromkeys(re.findall(r'(?<![\w.>])([A-Za-z_]\w*)\s*\(', bodies[i])):
+            c = list(byname.get(n, {}).values())
+            if not c or n in KEYWORDS:
+                continue
+            same = [j for j in c if funcs[j][1] == f[1]]
+            ext = [j for j in c if not funcs[j][3]]
+            fold = [j for j in ext if os.path.dirname(funcs[j][1]) == os.path.dirname(f[1])]
+            pick = same or (fold if len(fold) == 1 else None) or (ext if len(ext) == 1 else None)
+            if pick:
+                if pick[0] != i:
+                    got.append(pick[0])
+            elif ext:
+                amb[n] += 1
         calls.append(got)
 
-    # --- системные вызовы ---
-    src = read(os.path.join(root, KERNEL, 'os/sysent.c'))
-    sysc = []
-    for n, line in enumerate(src.split('\n'), 1):
-        m = re.match(r'\s*(\d+),\s*([\w|]+),\s*(?:\(int\s*\(\*\)\(\)\)\s*)?(\w+)\s*,?\s*/\*\s*(\d+)\s*=\s*(.*?)\s*\*/', line)
-        if m:
-            sysc.append({'no': int(m.group(4)), 'args': int(m.group(1)), 'fl': m.group(2), 'h': m.group(3),
-                         'name': m.group(5), 'l': n})
-        elif re.match(r'\s*\d+,\s*[\w|]+,', line):
-            print('sysent: строка не разобрана', n, line.strip())
-    sysc = list({s['no']: s for s in sysc}.values())    # № 56 описан дважды (#ifdef): оставляем один
-    for s in sysc:
-        c = [j for j in byname.get(s['h'], []) if not funcs[j]['s']]
-        if c:
-            s['f'] = c[0]
+    # --- таблицы указателей и косвенные вызовы: [номер таблицы, номер операции] ---
+    tables, ind = [], [[] for _ in funcs]
+    for k, t in enumerate(site.get('tables', [])):
+        path, name = t['struct'].split('#')
+        s = next((x for x in st if x['p'] == path and x['n'] == name), None)
+        if not s:
+            raise SystemExit('нет структуры ' + t['struct'])
+        # операция — только указатель на функцию (массив указателей — запас на будущее, не операция); остальные поля (данные) в позиционной таблице сбили бы счёт, их видно отдельно
+        ops = [f[0] for f in s['f'] if re.search(r'\(\s*\*\s*' + f[0] + r'\s*\)', f[1])]
+        other = [f[0] for f in s['f'] if f[0] not in ops]
+        if other:
+            print('таблица %s: поля-не операции %s' % (t['id'], other))
+        impl = []
+        for path2, var, label in t['impl']:
+            v, l = optable(texts[path2], var, ops)
+            impl.append({'name': label, 'p': path2, 'l': l, 'v': v})
+        tables.append({'id': t['id'], 'title': t['title'], 'text': t['text'], 'ops': ops, 'p': path, 'l': s['l'], 't': impl})
+        pre = t.get('prefix', '')
+        for i, b in enumerate(bodies):
+            for n in dict.fromkeys(re.findall(t['call'], b)):
+                n = n if n in ops else pre + n.lower()
+                if n in ops:
+                    ind[i].append([k, ops.index(n)])
 
-    # --- таблицы операций: vnode, vfs, сегменты ---
-    def ops(kind, struct_file, tables):
-        s = next(x for x in structs(read(os.path.join(root, struct_file)), struct_file) if x['n'] == kind)
-        # поля объявлены дважды (ветки __STDC__ и K&R) — берём каждое имя один раз; filler — запас, а не операция.
-        # У seg_ops строки продолжения прототипов дают ложные «поля», поэтому операция — только указатель «(*имя)».
-        raw = read(os.path.join(root, struct_file)).split('\n')[s['l'] - 1:s['e']]
-        names = [n for n in dict.fromkeys(re.findall(r'\(\s*\*\s*(\w+)\s*(?:\[\d+\])?\s*\)\s*\(', '\n'.join(raw)))
-                 if 'filler' not in n]
-        res = []
-        for path, var, label in tables:
-            t = clean(read(os.path.join(root, KERNEL, path)))
-            v, l = optable(None, t, var)
-            # хвост сверх операций — только заполнитель fs_nosys; иначе позиции сдвинуты и таблице верить нельзя
-            if len(v) < len(names) or any(not x.endswith(('_nosys', '_nullsys')) for x in v[len(names):]):
-                print('ВНИМАНИЕ: таблица', var, 'позиций', len(v), 'операций', len(names), v[len(names):])
-            res.append({'fs': label, 'p': KERNEL + '/' + path, 'l': l, 'v': v[:len(names)]})
-        return {'ops': names, 'p': struct_file, 'l': s['l'], 't': res}
-    vnops = ops('vnodeops', KERNEL + '/sys/vnode.h', [
-        ('fs/s5/s5vnops.c', 's5vnodeops', 's5'), ('fs/ufs/ufs_vnops.c', 'ufs_vnodeops', 'ufs'),
-        ('fs/bfs/bfs_vnops.c', 'bfsvnodeops', 'bfs'), ('fs/specfs/specvnops.c', 'spec_vnodeops', 'specfs'),
-        ('fs/fifofs/fifovnops.c', 'fifo_vnodeops', 'fifofs'), ('fs/namefs/namevno.c', 'nm_vnodeops', 'namefs'),
-        ('fs/fdfs/fdops.c', 'fdfsvnodeops', 'fdfs'), ('fs/proc/prvnops.c', 'prvnodeops', 'proc'),
-        ('fs/nfs/nfs_vnops.c', 'nfs_vnodeops', 'nfs'), ('fs/rfs/rf_vnops.c', 'rf_vnodeops', 'rfs'),
-        ('fs/xnamfs/xnamvnops.c', 'xnam_vnodeops', 'xnamfs')])
-    vfsops = ops('vfsops', KERNEL + '/sys/vfs.h', [
-        ('fs/s5/s5vfsops.c', 's5vfsops', 's5'), ('fs/ufs/ufs_vfsops.c', 'ufs_vfsops', 'ufs'),
-        ('fs/bfs/bfs_vfsops.c', 'bfsvfsops', 'bfs'), ('fs/specfs/specvfsops.c', 'spec_vfsops', 'specfs'),
-        ('fs/fifofs/fifosubr.c', 'fifovfsops', 'fifofs'), ('fs/namefs/namevfs.c', 'nmvfsops', 'namefs'),
-        ('fs/fdfs/fdops.c', 'fdfsvfsops', 'fdfs'), ('fs/proc/prvfsops.c', 'prvfsops', 'proc'),
-        ('fs/nfs/nfs_vfsops.c', 'nfs_vfsops', 'nfs'), ('fs/rfs/rf_vfsops.c', 'rf_vfsops', 'rfs'),
-        ('fs/xnamfs/xnamvfsops.c', 'xnam_vfsops', 'xnamfs')])
-    segops = ops('seg_ops', KERNEL + '/vm/seg.h', [
-        ('vm/seg_vn.c', 'segvn_ops', 'seg_vn'), ('vm/seg_map.c', 'segmap_ops', 'seg_map'),
-        ('vm/seg_kmem.c', 'segkmem_ops', 'seg_kmem'), ('vm/seg_u.c', 'segu_ops', 'seg_u'),
-        ('vm/seg_dev.c', 'segdev_ops', 'seg_dev'), ('vm/seg_objs.c', 'segobjs_ops', 'seg_objs'),
-        ('vm/seg_dummy.c', 'segdummy_ops', 'seg_dummy'), ('vm/seg_vpix.c', 'segvpix_ops', 'seg_vpix')])
-
-    clops = ops('classfuncs', KERNEL + '/sys/class.h', [
-        ('disp/ts.c', 'ts_classfuncs', 'TS'), ('disp/rt.c', 'rt_classfuncs', 'RT'),
-        ('disp/sysclass.c', 'sys_classfuncs', 'SYS')])
-    # Косвенные вызовы: функция -> [код таблицы + номер операции]; v — vnode, f — vfs, s — сегмент, c — класс планировщика
-    ind = []
-    pats = (('v', r'\bVOP_(\w+)\s*\(', vnops['ops'], 'vop_'), ('f', r'\bVFS_(\w+)\s*\(', vfsops['ops'], 'vfs_'),
-            ('s', r's_ops->(\w+)', segops['ops'], ''), ('c', r'\bCL_(\w+)\s*\(', clops['ops'], 'cl_'))
-    for b in bodies:
-        got = []
-        for code, pat, names, pre in pats:
-            for n in dict.fromkeys(re.findall(pat, b or '')):
-                if pre + n.lower() in names:
-                    got.append(code + str(names.index(pre + n.lower())))
-        ind.append(got)
-
-    # --- структуры всех заголовков ядра ---
-    st = []
-    for p in kfiles:
-        if p.endswith('.h') and '/fp/' not in p and '/boot/' not in p:     # у загрузчика свои копии inode, filsys, iobuf
-            st += structs(read(os.path.join(root, p)), p)
-
-    # --- команды: библиотеки из makefile и функции libc/libadm… не разбираем: достаточно ключей -l ---
-    libs = collections.defaultdict(set)
-    for p in files:
-        if not re.search(r'(\.mk|/[Mm]akefile)$', p) or not re.match(r'(cmd|ucbcmd|add-on|lib|ucblib)/', p):
-            continue
-        parts = p.split('/')
-        owner = '/'.join(parts[:2])
-        for line in read(os.path.join(root, p)).split('\n'):
-            # закомментированные варианты и строки lint не описывают сборку программы
-            if line.lstrip().startswith('#') or re.search(r'\bLINT\b|\blint\b|\bln\b|\brm\b|\bcp\b', line):
-                continue
-            for m in re.finditer(r'(?<![\w/$.-])-l([a-zA-Z][\w]*)\b', line):
-                libs[owner].add(m.group(1))
-    libs = {k: sorted(v) for k, v in sorted(libs.items())}
-
-    # --- пакеты: имя, категория, зависимости ---
-    pk = []
-    for base in ('add-on', 'pkg', 'arch/mbus/add-on'):
-        full = os.path.join(root, base)
-        for d in sorted(os.listdir(full)):
-            info = os.path.join(full, d, 'pkginfo')
-            if not os.path.isfile(info):
-                continue
-            t = read(info)
-            get = lambda k: (re.search(r'^' + k + r'=["\']?([^"\'\n]*)', t, re.M) or [None, ''])[1].strip()
-            dep = os.path.join(full, d, 'depend')
-            ds = re.findall(r'^\s*([PIR])\s+(\S+)[ \t]*(.*)$', read(dep), re.M) if os.path.isfile(dep) else []
-            pk.append({'dir': base + '/' + d, 'pkg': get('PKG'), 'name': get('NAME'), 'cat': get('CATEGORY'),
-                       'desc': get('DESC'), 'dep': [list(x) for x in ds]})
-
-    # --- модули ядра master.d: строка mdev / sdev / mfsys / sassign ---
-    md = {}
-    base = os.path.join(root, KERNEL, 'master.d')
-    for d in sorted(os.listdir(base)):
-        if os.path.isdir(os.path.join(base, d)):
-            e = {'files': sorted(os.listdir(os.path.join(base, d)))}
-            for k in ('mdev', 'mfsys', 'stubs.c'):
-                q = os.path.join(base, d, k)
-                if os.path.isfile(q) and k != 'stubs.c':
-                    e[k] = [x for x in read(q).split('\n') if x.strip() and x[0] not in '*#']
-            md[d] = e
-
-    # Псевдонимы имён: на диске Windows файл назван иначе, чем в репозитории, — ссылки должны вести на настоящее имя
-    data = {'tree': tree, 'funcs': [[f['n'], f['p'], f['l'], f['s']] for f in funcs], 'calls': calls,
-            'includes': incs, 'sys': sysc, 'vnops': vnops, 'vfsops': vfsops, 'segops': segops, 'clops': clops, 'ind': ind, 'structs': st,
-            'libs': libs, 'pkgs': pk, 'master': md, 'real': real, 'ambiguous': dict(amb.most_common()),
-            'files': {p: read(os.path.join(root, p)).count('\n') for p in files if p.startswith('uts/')}}
-    with open(out, 'w', encoding='utf-8') as f:
+    data = {'tree': tree, 'funcs': funcs, 'calls': calls, 'ind': ind, 'tables': tables, 'structs': st, 'real': real,
+            'ambiguous': dict(amb.most_common())}
+    with open(sys.argv[3], 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False)
-    print('файлов', len(files), 'функций ядра', len(funcs), 'вызовов', sum(map(len, calls)),
-          'неоднозначных имён', len(amb), sum(amb.values()), 'syscalls', len(sysc), 'структур', len(st),
-          'пакетов', len(pk), 'владельцев -l', len(libs))
+    print('файлов %d, функций %d, вызовов %d, косвенных %d, структур %d, таблиц %d; неоднозначных имён %d: %s' % (
+        len(files), len(funcs), sum(map(len, calls)), sum(map(len, ind)), len(st), len(tables), len(amb),
+        ', '.join(n for n, _ in amb.most_common(12)) or '—'))
 
 
 if __name__ == '__main__':

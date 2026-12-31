@@ -25,7 +25,7 @@ function look(){const m=document.getElementById('main'),x=m.innerText;
   for(const a of Lb){for(const n of N)if(hit(a.r,n.r,1.5))add('подпись «'+a.l.textContent+'» на узле «'+n.n.textContent+'»',where);for(const b of Lb)if(a!==b&&hit(a.r,b.r,1))add('подписи накладываются: «'+a.l.textContent+'» и «'+b.l.textContent+'»',where)}
   if(Lb.length||g.closest('section'))for(const p of g.querySelectorAll('path.edge')){const len=p.getTotalLength(),M=p.getScreenCTM();for(const n of N){let c=0;for(let i=0;i<=60;i++){const q=p.getPointAtLength(len*(.06+.88*i/60)).matrixTransform(M);if(q.x>n.r.left+3&&q.x<n.r.right-3&&q.y>n.r.top+3&&q.y<n.r.bottom-3)c++}if(c>1)add('линия сквозь узел «'+n.n.textContent+'»',where)}}}}
 const links=new Set();
-addEventListener('load',()=>setTimeout(async()=>{let n=0;for(const lg of['ru','en']){if(lang!==lg){lang=lg;relabel()}
+addEventListener('load',()=>setTimeout(async()=>{let n=0;try{for(const lg of['ru','en']){if(lang!==lg){lang=lg;relabel()}
  const P=['#/','#/kmap','#/fn','#/structs','#/tree','#/gloss',...D.tables.map(t=>'#/ops/'+t.id),...(Object.keys(LABS).length?['#/labs']:[]),'#/quiz','#/about',...Object.keys(LABS).map(k=>'#/labs/'+k),...[...new Set(D.files.map(modOf))].map(k=>'#/kmap/'+k.replaceAll('/','~'))];
  for(const c of D.sections){P.push('#/quiz/'+c.id,...['dias','structs','files'].map(t=>`#/s/${c.id}/${t}`),...c.topics.map(t=>`#/s/${c.id}/${t.id}`),...(c.flows||[]).map(f=>`#/s/${c.id}/flows/${f.id}`))}
  for(let i=0;i<D.funcs.length;i+=137)P.push('#/fn/'+i);for(let i=0;i<D.structs.length;i+=61)P.push('#/structs/'+i);
@@ -34,6 +34,7 @@ addEventListener('load',()=>setTimeout(async()=>{let n=0;for(const lg of['ru','e
   if(p.includes('/flows/')){const b=[...document.querySelectorAll('#main .sticky button')];for(let i=0;i<20;i++)b[2].click();if(!b[2].disabled)add('сценарий не дошёл до конца',where)}
   if(n%25===0)await wait(0)}}
  for(const l of links){const a=decodeURIComponent(l.slice(2)).split('/');let ok=VIEWS[a[0]]!==undefined;if(a[0]==='fn'&&a[1])ok=!!D.funcs[a[1]];if(a[0]==='structs'&&a[1])ok=!!D.structs[a[1]];if(a[0]==='tree'&&a[1])ok=!!D.tree[a.slice(1).join('/')];if(a[0]==='s'){const c=D.sections.find(c=>c.id===a[1]);ok=!!c&&(!a[2]||['topics','dias','flows','structs','files'].includes(a[2])||c.topics.some(t=>t.id===a[2]))}if(!ok)add('ссылка в никуда: '+l,'')}
+ }catch(e){add('обход прерван: '+e.message,where)}
  const p=document.createElement('pre');p.textContent='CRAWL<<'+JSON.stringify({n,l:links.size,R:[...R]})+'>>CRAWL';document.body.replaceChildren(p)},200));
 """
 
