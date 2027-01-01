@@ -39,7 +39,7 @@ Git на Windows с `core.autocrlf` выдаёт файлы с CRLF; сцена�
 `.gitattributes`: `*.sh text eol=lf`, `*.service text eol=lf`, `*.ps1 text eol=crlf`, `*.bat text eol=crlf`.
 
 ## 4. Удалённый репозиторий (если пользователь просит)
-- Видимость — приватная, если пользователь не сказал иначе.
+- Видимость — приватная, если пользователь не сказал иначе. Публичный — по [PUBLISH.md](PUBLISH.md): сначала досмотр истории.
 - Без утилиты `gh`: откройте пользователю страницу `https://github.com/new?name=<имя>&visibility=private` в его браузере
   (Start-Process); README, .gitignore и лицензию на странице не добавлять. Пароль за пользователя не вводить.
 - Потом: `git ls-remote <url>` (пустой ответ и код 0 — репозиторий есть и доступен), `git remote add origin <url>`,
