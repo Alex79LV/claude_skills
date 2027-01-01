@@ -1,0 +1,24 @@
+Ключ нижнего плеча с реле 24 В и обратным диодом
+* Вопрос: выброс на стоке при выключении не выше 40 В, ток катушки спадает до 10 % быстрее 15 мс.
+* Прикидка руками: выброс = 24 В + падение диода; ток спадает с постоянной L/Rк = 0.5/576 = 0.87 мс.
+* Допущения: катушка — постоянные L и R; MOSFET — упрощённая модель, не заменяет SOA и нагрев.
+.param VCC=24 RK=576 LK=0.5
+VCC vcc 0 {VCC}
+VG g0 0 PULSE(5 0 20m 100n 100n 50m 200m)
+RG g0 g 100
+RK vcc a {RK}
+LK a d {LK}
+D1 d vcc DF
+M1 d g 0 0 NM
+.model DF D(Is=7n N=1.75 Rs=40m Cjo=17p Tt=5u BV=1000)
+.model NM VDMOS(Vto=1.5 Kp=2 Rd=0.1 Rs=10m Cgdmax=50p Cgdmin=5p Cgs=60p Cjo=50p Is=1p)
+.tran 1u 60m 0 1u
+.meas tran ion FIND i(LK) AT=19.9m
+.meas tran vpk MAX v(d)
+.meas tran toff TRIG v(g) VAL=1 FALL=1 TARG i(LK) VAL=4m FALL=1
+*! check ion 35m 50m ток удержания
+*! check vpk - 40 запас до предела MOSFET
+*! check toff - 15m
+*! range VCC 20.4 28.8
+*! tol RK 10
+*! tol LK 30

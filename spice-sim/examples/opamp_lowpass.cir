@@ -1,0 +1,29 @@
+Фильтр Саллена — Ки 2-го порядка на ОУ с конечной полосой
+* Вопрос: срез 1 кГц +-10 %, усиление на 10 Гц 0 дБ, подавление на 10 кГц не хуже 35 дБ.
+* Прикидка: f0 = 1/(2*pi*R*sqrt(C1*C2)) = 1/(2*pi*10k*sqrt(22.5n*11.25n)) = 1000 Гц; Q = sqrt(C1/C2)/2 = 0.707.
+* ОУ: усиление 100 дБ, полоса GBW = 1 МГц (один полюс). Насыщение, смещение и скорость нарастания не учтены.
+.param R=10k CA=22.5n CB=11.25n GBW=1meg
+VIN in 0 DC 0 AC 1
+R1 in a {R}
+R2 a p {R}
+CA a out {CA}
+CB p 0 {CB}
+XU p out out OPA
+.subckt OPA inp inn out
+Rin inp inn 10meg
+G1 0 x inp inn 1m
+Rx x 0 100meg
+Cx x 0 {1m/(6.283185307*GBW)}
+Eo o 0 x 0 1
+Ro o out 50
+.ends
+.ac dec 200 1 100k
+.meas ac g10 FIND vdb(out) AT=10
+.meas ac fc WHEN vdb(out)=-3.0103 FALL=1
+.meas ac g10k FIND vdb(out) AT=10k
+*! check g10 -0.1 0.1
+*! check fc 900 1100
+*! check g10k - -35
+*! tol R 1
+*! tol CA 5
+*! tol CB 5
