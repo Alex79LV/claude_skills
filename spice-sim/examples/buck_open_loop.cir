@@ -1,6 +1,7 @@
 Понижающий преобразователь 24 -> 5 В, разомкнутый, 100 кГц
 * Вопрос: размах тока дросселя не выше 0.6 А, пульсации выхода не выше 50 мВ.
 * Прикидка: D = (Uвых+Uд)/(Uвх+Uд) ~ 0.223; dI = (24-5)*D/(f*L) = 19*0.223/(100k*100u) = 0.42 А.
+* LC-фильтр затухает за единицы мс: измерять раньше 20 мс нельзя, размах тока выйдет завышенным.
 * Обратной связи нет: устойчивость и переходы нагрузки эта схема НЕ показывает.
 .param VIN=24 L=100u C=100u ESR=50m ILOAD=2.5
 VIN in 0 {VIN}
@@ -13,12 +14,15 @@ C1 c 0 {C} IC=5
 IL out 0 {ILOAD}
 .model SW SW(Ron=50m Roff=1meg Vt=2.5 Vh=0.5)
 .model DS D(Is=1u N=1.05 Rs=30m Cjo=200p)
-.tran 50n 4m 0 50n UIC
-.meas tran vout AVG v(out) FROM=3.5m TO=4m
-.meas tran ripple PP v(out) FROM=3.9m TO=4m
-.meas tran di PP i(L1) FROM=3.9m TO=4m
+.tran 100n 24m 0 100n UIC
+.meas tran vout AVG v(out) FROM=23m TO=24m
+.meas tran ripple PP v(out) FROM=23.9m TO=24m
+.meas tran di PP i(L1) FROM=23.9m TO=24m
+.meas tran di_early PP i(L1) FROM=20m TO=20.1m
+.meas tran settle PARAM='di/di_early'
 *! check vout 4.7 5.3
 *! check ripple - 50m
 *! check di 0.3 0.6
+*! check settle 0.98 1.02 установилось: размах в двух окнах одинаков
 *! tol L 20
 *! tol C 20
