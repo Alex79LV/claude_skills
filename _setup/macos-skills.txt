@@ -1,0 +1,51 @@
+# Навыки, которые ставятся на macOS (_setup/install-macos.sh). Одно имя папки в строке, # — комментарий.
+# Отбор 01.01.2027: навык из одного текста или его скрипты запускаются на macOS стандартным python3.
+
+# только для macOS
+local-llm-macos
+
+# общие с Windows
+algorithms
+armbian-sbc
+collision-review
+diagnosing-bugs
+doc-drift
+domain-modeling
+ferrocontrol-fps
+ferrocontrol-triage
+firmware-review
+fixed-point
+gbk-encoding
+grilling
+hmi-review
+independent-check
+legacy-format-re
+local-llm
+machine-fault
+machine-manual
+ml-check
+nn-to-mcu
+plc-port-check
+plc-reference
+project-transfer
+retro
+safety-review
+skill-scout
+stm32-boards
+tdd
+wait-what
+writing-for-agents
+
+# Не ставятся: нужна программа или пакет, есть и для macOS. Поставили — допишите имя выше.
+#   sympy: math-calc, verify-math
+#   pymupdf или pdftotext: datasheet-extract, docs-library, eplan-io-check, machine-schematic
+#   KiCad: kicad-pcb, kicad-schematic, schematic-review (пути к kicad-cli в скриптах — для Windows)
+#   GNU objdump: br-module-re; Ghidra: ghidra-headless; REA: reverse-engineer-anything
+#   Logisim-evolution: logisim; DOSBox-X: dos-emulation; JDK и Android build-tools: webview-apk
+#   Chrome или Edge (путь к браузеру в скриптах — для Windows): code-handbook, handbook-review, hmi-maket
+#   инструменты для плат: board-bringup; PySide6: pyside-app
+#
+# Не ставятся: рассчитаны на Windows, WSL или программы только для Windows
+#   backslashes, board-pins, codesys, codesys-prg-re, delta-motion, diascreen, fpga-build, fpga-testbench,
+#   html-exe, ispsoft, omron-cxp, rkllm-npu, save-session, silabs-firmware, tutorial-part, verilog-review,
+#   winusb-legacy-device, wizard
