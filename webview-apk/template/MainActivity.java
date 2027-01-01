@@ -6,12 +6,19 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.view.View;
 import android.webkit.*;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Оболочка веб-приложения: показывает файлы из assets/www в WebView.
@@ -31,8 +38,9 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE = 1, REQ_OPEN = 2;
 
     private WebView web;
-    /** Текст файла, ждущий, пока пользователь выберет, куда сохранить. */
-    private String pendingSave;
+    /** Загрузилась ли страница; до этого вызовы к ней копятся в waiting (после пересоздания окна ответ системы приходит раньше). */
+    private boolean pageReady;
+    private final List<String> waiting = new ArrayList<>();
     /** Ответ для <input type="file">, ждущий выбора файла. */
     private ValueCallback<Uri[]> pendingChooser;
 
@@ -82,6 +90,11 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return !HOST.equals(r.getUrl().getHost()); // наружу не уходим
             }
+            @Override public void onPageFinished(WebView v, String url) {
+                pageReady = true;
+                for (String js : waiting) web.evaluateJavascript(js, null);
+                waiting.clear();
+            }
         });
         setContentView(web);
         if (state == null || web.restoreState(state) == null) web.loadUrl("https://" + HOST + "/");
@@ -103,13 +116,19 @@ public class MainActivity extends Activity {
         /** Открывает диалог «Сохранить как»; запись файла — в onActivityResult. Ответ странице: window.onNativeSaved(true|false). */
         @JavascriptInterface public void saveFile(final String name, final String text) {
             runOnUiThread(() -> {
-                pendingSave = text;
+                // Текст ждёт на диске, а не в памяти: пока открыто окно выбора места, Android может закрыть приложение
+                try (OutputStream out = new FileOutputStream(saveCache())) {
+                    out.write(text.getBytes(StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    notifySaved(false);
+                    return;
+                }
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
                 try {
                     startActivityForResult(i, REQ_SAVE);
                 } catch (Exception e) {
-                    pendingSave = null;
+                    saveCache().delete();
                     notifySaved(false);
                 }
             });
@@ -134,7 +153,39 @@ public class MainActivity extends Activity {
 
     /** Сообщает странице результат сохранения файла. */
     private void notifySaved(boolean ok) {
-        web.evaluateJavascript("window.onNativeSaved && window.onNativeSaved(" + ok + ")", null);
+        String js = "window.onNativeSaved && window.onNativeSaved(" + ok + ")";
+        if (pageReady) web.evaluateJavascript(js, null); else waiting.add(js);
+    }
+
+    /** Файл в закрытой папке приложения, где текст лежит до выбора места сохранения. */
+    private File saveCache() {
+        return new File(getCacheDir(), "pending_save");
+    }
+
+    /** Копирует отложенный текст в выбранный файл. false — не удалось. */
+    private boolean writeSaved(Uri uri) {
+        // "wt" — перезаписать файл целиком, если пользователь выбрал существующий
+        try (InputStream in = new FileInputStream(saveCache()); OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            return true;
+        } catch (Exception e) {
+            removeIfEmpty(uri);
+            return false;
+        }
+    }
+
+    /** Удаляет пустой файл, который окно выбора уже создало. Файл с содержимым не трогает: пользователь мог выбрать существующий. */
+    private void removeIfEmpty(Uri uri) {
+        try {
+            long size;
+            try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "r")) {
+                size = fd.getStatSize(); // -1 — размер неизвестен, тогда файл остаётся
+            }
+            if (size == 0) DocumentsContract.deleteDocument(getContentResolver(), uri);
+        } catch (Exception e) {
+            // хранилище не даёт узнать размер или удалить — странице уйдёт «не сохранено»
+        }
     }
 
     /** Результаты системных диалогов: запись текста в выбранный файл и передача выбранного файла в <input type="file">. */
@@ -142,17 +193,8 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         Uri uri = (res == RESULT_OK && data != null) ? data.getData() : null;
         if (req == REQ_SAVE) {
-            String text = pendingSave;
-            pendingSave = null;
-            boolean ok = false;
-            if (uri != null && text != null) {
-                // "wt" — перезаписать файл целиком, если пользователь выбрал существующий
-                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                    if (out != null) { out.write(text.getBytes(StandardCharsets.UTF_8)); ok = true; }
-                } catch (Exception e) {
-                    ok = false;
-                }
-            }
+            boolean ok = uri != null && writeSaved(uri);
+            saveCache().delete();
             notifySaved(ok);
         } else if (req == REQ_OPEN && pendingChooser != null) {
             pendingChooser.onReceiveValue(uri != null ? new Uri[] { uri } : null);
