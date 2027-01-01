@@ -16,14 +16,15 @@ const PANE = {
   },
 } as const
 
-const ROOT = 'C:/Users/u/.claude/skills'
+// Ветка macos: пути в виде macOS. Путь с буквой диска здесь не абсолютный, и движок дописал бы к нему текущую папку.
+const ROOT = '/Users/u/.claude/skills'
 
 /**
  * Поднимает подставную папку навыков: files — путь -> текст SKILL.md.
  * Возвращает объект files, который меняется при каждом $.fs.write мода.
  */
 function fakeSkills(on: any, files: Record<string, string>) {
-  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'USERPROFILE' ? 'C:/Users/u' : undefined }))
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/Users/u' : undefined }))
   on('fs.list', (_: unknown, e: { path: string }) => ({
     value: Object.keys(files).filter(path => path.startsWith(`${e.path.replace(/\\/g, '/')}/`)).map(path => ({
       name: path.split('/').at(-2), kind: 'dir', size: 0, mtimeMs: 0, isLink: false,
@@ -101,10 +102,10 @@ test('переключатель меняет только frontmatter и сох
 })
 
 test('навыки проекта — своя группа; переключатель пишет в папку проекта, а не в личную', async ($, on) => {
-  const TEAM = 'C:/work/demo/.claude/skills'
+  const TEAM = '/work/demo/.claude/skills'
   // Одно имя в обеих папках: личный навык при переключении проектного не должен измениться.
   const files = fakeSkills(on, { [`${ROOT}/tdd/SKILL.md`]: auto, [`${TEAM}/tdd/SKILL.md`]: auto })
-  await $.session.start({ cwd: 'C:\\work\\demo', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/work/demo', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^Навыки проекта$/ }))?.text).toBe('Навыки проекта')
@@ -112,6 +113,17 @@ test('навыки проекта — своя группа; переключа�
   expect(files[`${TEAM}/tdd/SKILL.md`]).toContain('disable-model-invocation: true')
   expect(files[`${ROOT}/tdd/SKILL.md`]).toBe(auto)
   expect((await ui.find({ type: 'Button', key: 'auto-tdd' }))?.text).toBe('авто: вкл')
+  await ui.unmount()
+})
+
+test('навыки «…-macos» — в группе macOS, а не в «Прочих»', async ($, on) => {
+  fakeSkills(on, { [`${ROOT}/local-llm-macos/SKILL.md`]: auto, [`${ROOT}/tdd/SKILL.md`]: auto })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^macOS$/ }))?.text).toBe('macOS')
+  expect((await ui.find({ type: 'Button', key: 'run-local-llm-macos' }))?.text).toBe('local-llm-macos')
+  expect(await ui.find({ type: 'Text', text: /^Прочие$/ })).toBeUndefined()
   await ui.unmount()
 })
 

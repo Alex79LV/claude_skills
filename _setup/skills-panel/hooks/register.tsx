@@ -73,6 +73,11 @@ const GROUPS: { title: string; names: string[] }[] = [
 const OTHER = 'Прочие'
 const PROJECT = 'Навыки проекта'
 
+// Навыки только для macOS: узнаются по окончанию имени папки, поэтому новый навык «…-macos»
+// попадает в свою группу сам, без правки GROUPS.
+const MACOS = 'macOS'
+const isMacos = (name: string): boolean => name.endsWith('-macos')
+
 // Строка, которой навык делается «только ручным».
 const DISABLE_LINE = 'disable-model-invocation: true'
 
@@ -233,8 +238,9 @@ export const register: Register = on => {
     const known = new Set(GROUPS.flatMap(g => g.names))
     const sections = [
       { title: PROJECT, items: list.filter(s => s.isProject) },
+      { title: MACOS, items: list.filter(s => !s.isProject && isMacos(s.name)) },
       ...GROUPS.map(g => ({ title: g.title, items: list.filter(s => !s.isProject && g.names.includes(s.name)) })),
-      { title: OTHER, items: list.filter(s => !s.isProject && !known.has(s.name)) },
+      { title: OTHER, items: list.filter(s => !s.isProject && !known.has(s.name) && !isMacos(s.name)) },
     ].filter(s => s.items.length > 0)
 
     // Ключ плитки: у проекта может быть навык с тем же именем, что и личный, а ключи не должны совпасть.

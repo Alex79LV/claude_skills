@@ -35,13 +35,16 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\_setup
 
 ### macOS
 
+Всё для Mac — в ветке `macos`; `main` — для Windows. Новые общие навыки приходят из `main` слиянием
+(`git merge origin/main`), а на Mac ставятся после строки в `_setup/macos-skills.txt`.
+
 Ставятся только навыки, которые работают на Mac (список и причины отказа — `_setup/macos-skills.txt`), и панель «Навыки»:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Alex79LV/claude_skills/main/_setup/install-macos.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Alex79LV/claude_skills/macos/_setup/install-macos.sh | bash
 ```
 
-Навыки только для macOS имеют в имени `-macos`, а в описании — пометку `[macOS]`. Команды `python …` из навыков на Mac
+Навыки только для macOS имеют в имени `-macos`, а в описании — пометку `[macOS]`; в панели у них своя группа «macOS». Команды `python …` из навыков на Mac
 запускаются как `python3 …`. Хуки синхронизации и общие правила скрипт не ставит: они рассчитаны на Windows.
 
 ### Синхронизация (папка `_setup`)
