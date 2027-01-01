@@ -36,13 +36,19 @@ tdd
 wait-what
 writing-for-agents
 
+# нужны пакеты Python: python3 -m pip install sympy 'pymupdf>=1.28,<2'
+# (PyMuPDF 2.x тянет onnxruntime и ещё несколько пакетов, навыку они не нужны)
+math-calc
+verify-math
+eplan-io-check
+
 # Не ставятся: нужна программа или пакет, есть и для macOS. Поставили — допишите имя выше.
-#   sympy: math-calc, verify-math
-#   pymupdf или pdftotext: datasheet-extract, docs-library, eplan-io-check, machine-schematic
+#   pdftotext из poppler: datasheet-extract (таблицы), docs-library
 #   KiCad: kicad-pcb, kicad-schematic, schematic-review (пути к kicad-cli в скриптах — для Windows)
 #   GNU objdump: br-module-re; Ghidra: ghidra-headless; REA: reverse-engineer-anything
 #   Logisim-evolution: logisim; DOSBox-X: dos-emulation; JDK и Android build-tools: webview-apk
-#   Chrome или Edge (путь к браузеру в скриптах — для Windows): code-handbook, handbook-review, hmi-maket
+#   Chrome или Edge (путь к браузеру в скриптах — для Windows): code-handbook, handbook-review, hmi-maket,
+#     machine-schematic
 #   инструменты для плат: board-bringup; PySide6: pyside-app
 #
 # Не ставятся: рассчитаны на Windows, WSL или программы только для Windows

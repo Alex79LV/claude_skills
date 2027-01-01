@@ -40,6 +40,10 @@ git -C "$DIR" sparse-checkout set --cone _setup "${names[@]}"
 git -C "$DIR" checkout -q
 echo "Навыков для macOS: ${#names[@]}"
 
+# Пакеты Python не ставим сами, только подсказываем: какой python3 использовать, решает пользователь
+python3 -c 'import sympy, pymupdf' 2>/dev/null ||
+  echo "Для math-calc, verify-math и eplan-io-check: python3 -m pip install sympy 'pymupdf>=1.28,<2'"
+
 # 3. Панель. В тестовом запуске (SKILLS_DIR задан) не ставим: она общая для пользователя.
 [ -z "${SKILLS_DIR:-}" ] || exit 0
 # claude бывает только внутри приложения, вне PATH: берём самый новый найденный файл
