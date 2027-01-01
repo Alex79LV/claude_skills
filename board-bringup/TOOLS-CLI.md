@@ -4,6 +4,8 @@
 
 Пути — как на ПК пользователя; на другом ПК найди их поиском (`STM32CubeMX.exe`, `UV4.exe`, `openocd.exe`).
 
+Захват логическим анализатором без окна (Saleae Logic 2, sigrok-cli) — [`LOGIC2.md`](LOGIC2.md).
+
 ## Сборка Keil (UV4)
 
 ```

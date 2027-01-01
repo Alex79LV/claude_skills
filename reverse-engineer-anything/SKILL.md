@@ -2,13 +2,14 @@
 name: reverse-engineer-anything
 description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA, and build agent environments (AgentEnv bundles) of web applications from a live instance or a capture, and of Linux desktop apps with a task from a request. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Also microcontroller firmware dumps (raw bin, Intel HEX, ELF; Cortex-M, AVR), FPGA bitstreams, and unknown serial or fieldbus protocols from captures (UART, RS-485, SPI, I2C, CAN, Modbus) — прошивка, дамп, протокол обмена, программа Delphi/Borland. Skip REA for ordinary source-repository architecture analysis.
 metadata:
-  version: "63-local.2"
+  version: "63-local.3"
   upstream: "https://github.com/morluto/rea/tree/main/.agents/skills/reverse-engineer-anything (version 63, MIT)"
 ---
 
 <!-- Local fork: upstream v63 plus references/embedded-firmware.md, references/protocols.md
      and scripts/crc_guess.py (Russian, added 29.11.2026), references/legacy-windows-pe.md,
-     scripts/delphi_pe.py and scripts/DumpDecompiled.java (added 09.12.2026). Upstream text
+     scripts/delphi_pe.py and scripts/DumpDecompiled.java (added 09.12.2026),
+     references/can-signals.md, scripts/can_signals.py and its test (added 01.01.2027). Upstream text
      below is unchanged except the description, the routes marked "local" and the guide list. -->
 
 
@@ -514,6 +515,8 @@ as complete while required questions remain open.
   [references/embedded-firmware.md](references/embedded-firmware.md)
 - Device protocols from captures, framing, fields and checksums
   (`scripts/crc_guess.py`) (local): [references/protocols.md](references/protocols.md)
+- CAN signals inside frames: which bits carry a known quantity, DBC output
+  (`scripts/can_signals.py`) (local): [references/can-signals.md](references/can-signals.md)
 - Delphi / Borland C++ programs, headless Ghidra without REA (`scripts/delphi_pe.py`,
   `scripts/DumpDecompiled.java`) (local): [references/legacy-windows-pe.md](references/legacy-windows-pe.md)
 

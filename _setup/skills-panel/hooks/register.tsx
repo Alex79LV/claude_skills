@@ -125,15 +125,15 @@ function isManual(head: string[]): boolean {
  */
 async function readSkills($: EngineInterface, dir: string, isProject: boolean): Promise<SkillInfo[]> {
   const entries: Awaited<ReturnType<EngineInterface['fs']['list']>> = await $.fs.list(dir)
-  const found: SkillInfo[] = []
-  for (const entry of entries) {
-    // fs.list помечает папку как 'dir' (а не 'directory').
-    if (entry.kind !== 'dir') continue
+  // Файлы читаем одновременно: навыков больше 60, и по одному на загруженном ПК выходило дольше 10 с —
+  // предела, после которого приложение считает нажатие кнопки неудачным. Порядок сохраняется.
+  // fs.list помечает папку как 'dir' (а не 'directory').
+  const found = (await Promise.all(entries.filter(entry => entry.kind === 'dir').map(async entry => {
     const text: string | undefined = await $.fs.read(`${dir}/${entry.name}/SKILL.md`).catch(() => undefined)
     const parts = text === undefined ? undefined : splitFrontmatter(text)
-    if (!parts) continue
-    found.push({ name: entry.name, summary: summaryOf(parts.head), isAuto: !isManual(parts.head), dir, isProject })
-  }
+    if (!parts) return []
+    return [{ name: entry.name, summary: summaryOf(parts.head), isAuto: !isManual(parts.head), dir, isProject }]
+  }))).flat()
   return found
 }
 
