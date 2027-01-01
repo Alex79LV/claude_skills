@@ -203,7 +203,7 @@ class Examples(unittest.TestCase):
     def test_examples(self):
         d = os.path.join(os.path.dirname(os.path.dirname(RUN)), "examples")
         names = [n for n in os.listdir(d) if n.endswith(".cir")]
-        self.assertGreaterEqual(len(names), 4)
+        self.assertGreaterEqual(len(names), 5)
         for n in names:
             with self.subTest(n):
                 r = subprocess.run([sys.executable, "-X", "utf8", RUN, os.path.join(d, n), "--corners", "--refine"],
@@ -316,7 +316,8 @@ class Found(unittest.TestCase):
         n = ".title k\nV1 /Вход 0 DC 10\nR1 /Вход /mid %s\nR2 /mid 0 10k\n.end\n"
         b = "t\n*! netlist n.cir\n.op\n*! let op v v(/mid)\n*! check v 4 6\n"
         self.code(b, 0, files={"n.cir": n % "10k"})
-        for x in ("10к", "10 кОм", "4К7", "10µ"):
+        self.code(b.replace("4 6", "9 11"), 0, files={"n.cir": n % "10µ"})
+        for x in ("10к", "10 кОм", "4К7"):
             with self.subTest(x):
                 self.code(b, 2, files={"n.cir": n % x}, has="не-латинская")
         i = "t\nV1 in 0 5\nR1 in out 1k\n.include a.lib\n.op\n*! let op v v(out)\n*! check v 2 3\n"
@@ -395,6 +396,123 @@ class Found(unittest.TestCase):
     def test_vendor_rating(self):
         self.code("t\nI1 0 a 1m\nD1 a 0 DX\n.model DX D(Is=1e-14 Iave=1 Vpk=100 mfg=OnSemi type=silicon)\n.op\n"
                   "*! let op v v(a)\n*! check v 0.5 0.8\n*! compat ltpsa\n", 0, has="iave")
+
+
+class Found2(unittest.TestCase):
+    """Находки второго круга независимой проверки."""
+    code = Found.code
+    DIV = "t\nV1 in 0 10\nR1 in out 1k\n%s\n.op\n*! let op v v(out)\n*! check v %s\n"
+    PWL = ("t\nV1 a 0 PWL(0 0 10u 0 11u 5 20u 5 21u 0 100u 0 101u 5 180u 5 181u 0 300u 0)\nR1 a b 1k\nR2 b 0 1k\n.tran 1u 300u\n"
+           ".meas tran m %s\n*! check m - 1\n")
+
+    def test_decimal_comma(self):
+        for x in ("R2 out 0 4,7k", "R2 out 0 4,7", "R2 out 0 R=4,7k", "C2 out 0 4,7u", "I2 out 0 DC 4,5"):
+            with self.subTest(x):
+                self.code(self.DIV % (x, "0 11"), 2, has="запятая")
+        self.code("t\nV1 a 0 PULSE(0 4,7 0 1u 1u 1 2)\nR1 a 0 1\n.tran 1u 1m\n.meas tran m MAX v(a)\n*! check m - 9\n", 0, has="разделитель")
+
+    def test_silent_measures(self):
+        self.code(self.PWL % "MIN v(a) TD=120u TO=170u", 2, has="TD=")
+        self.code(self.PWL % "MAX v(a,b)*3", 2, has="отбрасывает")
+        self.code(self.PWL % "MAX par('v(a)')*3", 2, has="отбрасывает")
+        for f in ("MAX", "AVG", "PP"):
+            self.code(self.PWL % f"{f} v(a) FROM=15.1u TO=15.4u", 2, has="точек")
+        self.code(self.PWL % "MAX v(a) FROM=13u TO=19u", 1)
+        self.code("t\nV1 a 0 0\nR1 a 0 1\n.dc V1 0 30 5\n.meas dc m MAX v(a) FROM=21 TO=24\n*! check m - 5\n", 2, has="точек")
+        dc2 = "t\nV1 a 0 0\nV2 b 0 0\nR1 a o 1k\nR2 o b 1k\n.dc V1 0 10 1 V2 0 10 5\n.meas dc m %s\n*! check m - 11\n"
+        self.code(dc2 % "FIND v(o) AT=10", 2, has="первой кривой")
+        self.code(dc2 % "MAX v(o)", 0)
+
+    def test_lib_section(self):
+        lib = ".lib TT\nR2 out 0 %s\n.endl\n.lib FF\nR2 out 0 1к\n.endl\n"
+        self.code(self.DIV % (".lib i.lib TT", "4.9 5.1"), 0, files={"i.lib": lib % "1k"})
+        self.code(self.DIV % (".lib i.lib TT", "0 11"), 2, files={"i.lib": lib % "10к"}, has="не-латинская")
+        x = ".lib TT\n.subckt s a rl=1k\nR2 a 0 {rl}\n.ends\n.endl\n"
+        self.code(self.DIV % (".lib x.lib 'tt'\nX1 out s rll=9k", "0 11"), 2, files={"x.lib": x}, has="нет параметра")
+        self.code(self.DIV % (".lib x.lib TT\nX1 out s\n.subckt s a rl=5k\nR2 a 0 {rl}\n.ends", "0 11"), 2, files={"x.lib": x})
+
+    def test_numbers_everywhere(self):
+        for x in (".subckt s a\nR2 a 0 4k7\n.ends\nX1 out s", "I1 0 out {2A}", "I1 0 out DC=2A", "B1 0 out I=2A", "I1 out 0 5 m"):
+            with self.subTest(x):
+                self.code(self.DIV % (x, "0 11"), 2)
+        self.code(self.DIV % (".include j.inc", "0 11"), 2, files={"j.inc": "R2 out 0 4k7\n"})
+        self.code(self.DIV % (".include j.inc", "0 11"), 2, files={"j.inc": "R2 out 0 1k\n*! check v 0 1\n"})
+        self.code(self.DIV % (".subckt s a\nR2 a 0 1M\n.ends\nX1 out s", "0 11"), 0, has="МИЛЛИ")
+        self.code(self.DIV % (".subckt s a\nC2 a 0 10a\nR2 a 0 1k\n.ends\nX1 out s", "0 11"), 0)
+        self.code(self.DIV % ("I1 out 0 1m m = 2\nV5 2A 0 1\nB1 q 0 V=v(2A)\nR9 q 0 1k", "7.9 8.1"), 0)
+        # в режиме LTspice запись 4k7 читается верно
+        self.code(self.DIV % ("R2 out 0 4k7\n*! compat ltpsa", "8.2 8.3"), 0)
+        self.code("t\nI1 0 o PULSE(0 2A 1u 1u 1u 1m 2m)\nR1 o 0 10\n.tran 1u 100u\n.meas tran m MAX v(o)\n*! check m - 24\n", 2, has="АТТО")
+
+    def test_param_formula(self):
+        self.code(self.DIV % (".param rl=1k + 5k\nR2 out 0 {rl}\n*! tol rl 50", "0 8.7"), 2, "--corners", has="формулой")
+        self.code(self.DIV % (".param rl=1k f(x)={x*2} q=3\nR2 out 0 {rl}\n*! tol rl 50", "0 8.7"), 0, "--corners")
+        self.code(self.DIV % ("R2 out 0 R = 1k\n*! tol R2 50\n*! tol V1 10\n", "2 7"), 0, "--corners")
+
+    def test_sign_depends(self):
+        """Больше 8 параметров, знак влияния усиления зависит от знака смещения."""
+        p = " ".join(f"p{i}=1" for i in range(3, 10))
+        s = "+".join("{p%d}" % i for i in range(3, 10))
+        t = "".join(f"*! tol p{i} 1\n" for i in range(3, 10))
+        _, d = self.code(f"t\n.param vos=0.1m g=100 {p}\nB1 out 0 V={{g}}*{{vos}}+0.00001*({s}-7)\nR1 out 0 1k\n.op\n"
+                         f"*! let op v v(out)\n*! check v -0.55 0.65\n*! range vos -5m 5m\n*! tol g 20\n{t}", 1, "--corners",
+                         has="может быть не самым плохим")
+        self.assertAlmostEqual(row(d, "v")["min"][0], -0.6, places=3)
+
+    def test_sweep(self):
+        """Худшее внутри диапазона: углы и случайные наборы его не находят, sweep находит."""
+        b = ("t\n.param x=0.2 k=1\nB1 a 0 V={k}*(1-({x}-0.5)*({x}-0.5)*4)\nR1 a 0 1k\n.op\n*! let op v v(a)\n*! check v -1 1.09\n"
+             "*! tol k 10\n*! %s x 0 1%s\n")
+        self.code(b % ("range", ""), 0, "--corners")
+        self.code(b % ("range", ""), 0, "--mc", "20", has="sweep")
+        _, d = self.code(b % ("sweep", " 11"), 1, "--corners")
+        self.assertAlmostEqual(row(d, "v")["max"][0], 1.1, places=6)
+        self.code(b % ("sweep", " 11"), 2, "--mc", "5")
+
+    def test_analysis_notes(self):
+        self.code("t\nV1 in 0 5\nR1 in out 1k\nC1 out 0 1u\n.ac dec 10 10 100k\n.meas ac m FIND vm(out) AT=10k\n*! check m - 0.1\n", 2, has="AC 1")
+        self.code("t\nV1 in 0 AC\nR1 in out 1k\nC1 out 0 1u\n.ac dec 10 10 100k\n.meas ac m FIND vm(out) AT=10k\n*! check m - 0.1\n", 0)
+        self.code("t\nV1 a 0 0\nR1 a 0 1k\n.dc V1 0 30 7\n.meas dc m MAX v(a)\n*! check m - 31\n", 0, has="не попадает в конец")
+        self.code("t\n.param ts=10m\nV1 in 0 PULSE(0 5 0 1u 1u 1 2)\nR1 in out 1k\nC1 out 0 1u\n.options autostop\n.tran 10u {ts}\n"
+                  ".meas tran t WHEN v(out)=2.5 RISE=1\n*! check t 0 1m\n", 2, has="дошёл только")
+        self.code("t\nI1 0 a 0\nR1 a 0 1k\nC1 a 0 1u\n.ic v(a)=3\n.op\n*! let op x v(a)\n*! check x - 9\n", 0, has=".nodeset")
+
+    def test_russian_names(self):
+        """Русские имена цепей одной длины ngspice сливает в одну."""
+        t = ("t\nV1 вход 0 DC 10\nR1 вход база 9k\nR2 база 0 1k\nC1 база 0 1n\nRнагр база 0 1MEG\n.tran 10u 1m\n"
+             ".meas tran ub FIND v(база) AT=0.5m\n.meas tran ud FIND v(вход,база) AT=0.5m\n*! let tran ul v(вход)\n"
+             "*! check ub 0.9 1.1\n*! check ud 8.9 9.1\n*! check ul 9.9 10.1\n")
+        out, _ = self.code(t, 0, "--plot", "@/a.svg", "v(база)", "--csv", "@/a.csv")
+        for x in ("10kΩ", "10kОм", "10000Ом"):
+            with self.subTest(x):
+                self.code(f"t\nV1 Uвх 0 5\nR1 Uвх Uвых {x}\nR2 Uвых 0 10k\n.op\n*! let op v v(Uвых)\n*! check v 2.4 2.6\n", 0)
+        self.code("t\nV1 in 0 5\nR1 in Сin 1k\nR2 Сin 0 1k\n.op\n*! let op v v(in)\n*! check v 4 6\n", 2, has="выглядит как латинская")
+        self.code("t\nV1 in 0 5\nR1 in 0 1k\n.op\n*! let op ток i(V1)\n*! check ток -1 1\n", 2, has="имя измерения")
+
+    def test_error_named_net(self):
+        self.code("t\nV1 a 0 5\nR1 a error 1k\nR2 error 0 1k\n.tran 10u 1m\n.meas tran error_v FIND v(error) AT=0.5m\n*! check error_v 2.4 2.6\n", 0)
+
+    def test_refine_near_zero(self):
+        self.code("t\nV1 a 0 SIN(0 10 1k)\nL1 a b 10m\nR1 b 0 10\n.tran 5u 50m 0 5u\n.meas tran i AVG i(L1) FROM=40m TO=50m\n"
+                  "*! check i -10m 10m\n", 0, "--refine")
+
+    def test_titles(self):
+        r = "V1 in 0 5\nR1 in out 1k\nR2 out 0 1k\n.op\n*! let op v v(out)\n*! check v 2.4 2.6\n"
+        self.code("Filter in out\n" + r, 0)
+        for x in ("Vcc in 0 5", "Rload out 0 {1k}", "Vcc in 0 dc 5"):
+            with self.subTest(x):
+                self.code(x + "\n" + r, 2, has="заголов")
+
+    def test_messages(self):
+        self.code("t\nV1 a 0 5\nR1 a 0 1k\n.tran 1u 1m\n.meas tran p PARAM='1+1'\n.meas tran q WHEN v(a)='p' RISE=1\n*! check p 1 3\n", 2,
+                  has="только в PARAM")
+        out, _ = self.code("t\nV1 a 0 5\nR1 a 0 1k\n.op\n*! let op x v(a)**3\n*! check x 1 999\n", 2)
+        self.assertNotIn("compat", out)
+        self.code(self.DIV % (".lib dx.lib\nD1 out 0 DX", "0 1"), 2, files={"dx.lib": ".model DX D(Is=1e-14)\n"}, has="compat")
+
+    def test_plot_family(self):
+        self.code("t\nVCE c 0 5\nIB 0 b 10u\nQ1 c b 0 QN\n.model QN NPN(BF=100 VAF=100)\n.dc VCE 0 10 0.1 IB 10u 30u 10u\n"
+                  ".meas dc m MIN i(VCE)\n*! check m -4m 0\n", 0, "--plot", "@/a.svg", "i(VCE)")
 
 
 class Broken(unittest.TestCase):
