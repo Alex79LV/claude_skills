@@ -15,10 +15,11 @@ M1 d g 0 0 NM
 .tran 1u 60m 0 1u
 .meas tran ion FIND i(LK) AT=19.9m
 .meas tran vpk MAX v(d)
-.meas tran toff TRIG v(g) VAL=1 FALL=1 TARG i(LK) VAL=4m FALL=1
+* Отсчёт — от фронта источника g0, а не затвора: затвор запаздывает, и время могло бы выйти отрицательным
+.meas tran toff TRIG v(g0) VAL=2.5 FALL=1 TARG i(LK) VAL=4m FALL=1
 *! check ion 30m 60m ток катушки
 *! check vpk - 40 запас до предела MOSFET
-*! check toff - 15m
+*! check toff 0.1m 15m нижняя граница ловит пропавший путь тока
 *! range VCC 20.4 28.8
 *! tol RK 10
 *! tol LK 30

@@ -211,6 +211,192 @@ class Examples(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class Found(unittest.TestCase):
+    """Схемы, на которых прежняя версия давала зелёный итог при ошибке (находки независимой проверки)."""
+
+    def code(self, text, want, *args, has="", **kw):
+        code, out, d, _ = run(text, *args, **kw)
+        self.assertEqual(code, want, out)
+        if has:
+            self.assertIn(has, out)
+        return out, d
+
+    def test_dollar_in_continuation(self):
+        for c in ("$ ideality", "$ideality", ",$ x", "// x", "; x", "$"):
+            with self.subTest(c):
+                self.code(f"t\nV1 in 0 DC 50\nR1 in k 1k\nD1 0 k DZ\n.model DZ D(Is=1e-14\n+ N=1 {c}\n+ BV=12 IBV=1m)\n"
+                          ".op\n*! let op vk v(k)\n*! check vk 45 55\n", 1)
+        self.code("t\nV1 in 0 $supply\n+ DC 5\nR1 in 0 1k\n.op\n*! let op v v(in)\n*! check v 4.9 5.1\n", 0)
+
+    def test_window_outside(self):
+        deck = ("t\nV1 a 0 PWL(0 0 50u 100 100u 0)\nR1 a 0 1k\n.param t1=200u\n.tran 1u 100u\n"
+                ".meas tran v {} v(a) {}\n*! check v - 200\n")
+        for f in ("MAX", "MIN", "PP", "AVG"):
+            for w in ("FROM=200u TO=300u", "FROM=50u TO=300u", "FROM=90u TO=10u", "FROM={t1} TO='2*t1'"):
+                with self.subTest(f + w):
+                    self.code(deck.format(f, w), 2, has="окно")
+        self.code(deck.format("MAX", "FROM=0 TO=100u"), 0)
+        self.code(deck.format("MAX", "FROM={t1/10} TO='t1/2'"), 0)
+        self.code("t\nV1 a 0 0\nR1 a 0 1\n.dc V1 5 0 -0.1\n.meas dc m MAX v(a) FROM=1 TO=3\n*! check m 2.9 3.1\n", 0)
+        self.code("t\nV1 a 0 AC 1\nR1 a 0 1\n.ac dec 10 1 1k\n.meas ac m MAX vm(a) FROM=2k TO=3k\n*! check m - 2\n", 2)
+
+    def test_idle_tolerance(self):
+        """Разброс, который ни на что не действует, — не проверка."""
+        core = "t\nV1 in 0 5\nR1 in out 1k\nR2 out 0 {rl}\n%s.op\n*! tol rl 50\n*! let op v v(out)\n*! check v 2.4 2.6\n"
+        self.code(core % ".param rl=1k\n", 1, "--corners")
+        self.code(core % ".param rl=1k\n.include p.inc\n", 2, "--corners", files={"p.inc": ".param rl=1k\n"}, has="не изменил")
+        self.code(core % ".param rl=1k\n.include p.inc\n", 2, "--mc", "3", files={"p.inc": ".param rl=1k\n"}, has="не изменил")
+        out, d = self.code(core % ".param rl=3k\n.param rl=1k\n", 1, "--corners")     # действует последний .param
+        self.assertAlmostEqual(row(d, "v")["max"][0], 3.0, places=3)
+
+    def test_source_with_pulse(self):
+        self.code("t\nV1 in 0 DC 12 PULSE(0 12 0 1u 1u 1m 2m)\nR1 in 0 1k\n.tran 1u 1m\n.meas tran m MAX v(in)\n"
+                  "*! tol V1 20\n*! check m 11.9 12.1\n", 2, "--corners", has="PULSE")
+        self.code("t\nV1 in 0 0\nR1 in 0 1k\n.dc V1 0 5 1\n.meas dc m MAX v(in)\n*! range V1 0 1\n*! check m 4 6\n", 2, "--corners")
+
+    def test_temp_card(self):
+        r = "t\n%sI1 0 a 1m\nR1 a 0 1k tc1=0.01\n.op\n*! let op v v(a)\n*! check v 0 5\n*! temp -40 27 127\n"
+        _, d = self.code(r % ".temp 100\n", 0, "--refine")
+        self.assertAlmostEqual(row(d, "v")["nominal"], 1.0, places=4)        # номинал — ближайшая к 27 °C
+        self.assertAlmostEqual(row(d, "v")["max"][0], 2.0, places=4)
+        self.code(r % ".include t.inc\n", 2, files={"t.inc": ".temp 100\n"}, has="вместо")
+
+    def test_units(self):
+        v = "t\nV1 in 0 10\nR1 in 0 10\n%s.op\n*! let op i -i(v1)\n*! check i %s -\n"
+        for x in ("2A", "1M", "5MHz", "2Amp", "1F"):
+            with self.subTest(x):
+                self.code(v % ("", x), 2, has="прочтёт")
+        self.code(v % ("", "500mA"), 0)
+        self.code(v % ("I1 in 0 2A\n", "0.5"), 2, has="АТТО")
+        self.code(v % (".param x=2A\n", "0.5"), 2, has="АТТО")
+        self.code(v % ("I1 in 0 DC 500mA\n", "1.4"), 0)
+        self.code(v % (".param rb=1M\n", "0.5"), 0, has="МИЛЛИ")
+        self.code(v % ("V2 b 0 4k7\nR9 b 0 1k\n", "0.5"), 2)
+
+    def test_title(self):
+        rest = "V1 in 0 5\nR1 in out 1k\nR3 out 0 9k\n.model DX D\n.param r=1k\n.op\n*! let op v v(out)\n*! check v 0 9\n"
+        for t in ("D1 0 out DX", "R2 out 0 {r}", "X1 in out div", "B1 out 0 I=v(out)/1000", "R2 out 0", "V9 q 0 5"):
+            with self.subTest(t):
+                self.code(t + "\n" + rest, 2, has="заголов")
+        for t in ("Buck converter from 24 V", "T1 relay driver test", "LM358 low pass filter", "R1 R2 divider test",
+                  "Undefined load test", "Ключ с реле 24 В"):
+            with self.subTest(t):
+                self.code(t + "\n" + rest, 0)
+        self.code("t\n*! netlist n.cir\n.op\n*! let op v v(b)\n*! check v - 9\n", 2, has="заголов",
+                  files={"n.cir": "V1 a 0 DC 10\nR1 a b 1k\nR2 b 0 1k\n.end\n"})
+
+    def test_lost_directives(self):
+        b = "t\nV1 in 0 5\nR1 in 0 1k\n.op\n*! let op v v(in)\n*! check v 4 6\n"
+        self.code(b + ".end\n*! check v 1 2\n", 2, has="после .end")
+        self.code(b + "* ! check i 0 1\n", 2, has="слитно")
+        self.code(b + "* check the datasheet\n* temp range -40..85\n", 0)
+        self.code("t\n*! netlist n.cir\n.op\n*! let op v v(a)\n*! check v - 99\n", 2, has="не читаются",
+                  files={"n.cir": ".title k\nV1 a 0 DC 10\nR1 a 0 1k\n*! check v 0 1\n.end\n"})
+        self.code(b + "*! compat ltspise\n", 2, has="режима нет")
+        self.code(b + "*! tol R1 5\n*! tol R1 1\n", 2, has="дважды")
+
+    def test_ignored_by_engine(self):
+        t = "t\nV1 in 0 0\nR1 in out 1k\nC1 out 0 1u %s\n%s.tran 1u 1m\n.meas tran m MAX v(out)\n*! check m - 1\n"
+        self.code(t % ("", ".ic v(ouut)=3\n"), 2, has="non-existent")
+        self.code(t % ("IC=5", ""), 0, has="без UIC")
+        d = "t\nV1 in 0 10\nR1 in out 1k\n%s\n.op\n*! let op v v(out)\n*! check v 1 11\n"
+        for x in ("R2 out 0", "C1 out 0", "L1 out 0", "V2 out 0"):
+            with self.subTest(x):
+                self.code(d % x, 2, has="нет номинала")
+        self.code(d % "R2 oout 0 1k", 0, has="один раз")
+        s = ".subckt div a b rtop=1k\nR1 a b {rtop}\nR2 b 0 1k\n.ends"
+        self.code(d % (s + "\nX1 in out div rtpo=9k"), 2, has="нет параметра")
+        self.code(d % (s + "\nX1 in out div rtop = 9k m=2"), 0)
+        self.code(d % (s + "\n" + s.replace("1k\n.ends", "9k\n.ends") + "\nX1 in out div"), 2, has="по-разному")
+        self.code(d % (s + "\n" + s + "\nX1 in out div"), 0)
+        self.code(d % "R2 out 0 1k\n.options tmep=125", 0, has="неизвестная опция")
+        self.code(d % "R2 out 0 1k\n.options reltol=1e-4 temp=50 noacct", 0)
+
+    def test_cyrillic(self):
+        n = ".title k\nV1 /Вход 0 DC 10\nR1 /Вход /mid %s\nR2 /mid 0 10k\n.end\n"
+        b = "t\n*! netlist n.cir\n.op\n*! let op v v(/mid)\n*! check v 4 6\n"
+        self.code(b, 0, files={"n.cir": n % "10k"})
+        for x in ("10к", "10 кОм", "4К7", "10µ"):
+            with self.subTest(x):
+                self.code(b, 2, files={"n.cir": n % x}, has="не-латинская")
+        i = "t\nV1 in 0 5\nR1 in out 1k\n.include a.lib\n.op\n*! let op v v(out)\n*! check v 2 3\n"
+        self.code(i, 2, files={"a.lib": "* резистор\nR2 out 0 1к\n"}, has="не-латинская")
+        self.code(i, 0, files={"a.lib": "* резистор 1к\nR2 out 0 1k ; 1 кОм\n"})
+
+    def test_kicad_control(self):
+        n = ".title k\n.control\nversion\n.endc\nV1 a 0 DC 10\nR1 a 0 1k\n.end\n"
+        b = "t\n*! netlist n.cir\n.op\n*! let op v v(a)\n*! check v 9 11\n"
+        self.code(b, 0, files={"n.cir": n}, has="version")
+        self.code(b, 2, files={"n.cir": n.replace(".endc\n", "")})
+
+    def test_many_params(self):
+        """Немонотонное влияние и знак, который меняется с температурой."""
+        p = ".param " + " ".join(f"p{i}=1" for i in range(3, 10)) + "\n"
+        t = "".join(f"*! tol p{i} 1\n" for i in range(3, 10))
+        s = "+".join("{p%d}" % i for i in range(3, 10))
+        self.code("t\n.param a=1 b=1\n" + p + "B1 out 0 V=100*({a}-{b})*({a}-{b})+0.001*(" + s + ")\nR1 out 0 1k\n.op\n"
+                  "*! let op v v(out)\n*! check v - 2\n*! tol a 10\n*! tol b 10\n" + t, 1, "--corners")
+        _, d = self.code("t\n.param x=1\n" + p + "B1 a 0 V={10+(temper-50)*{x}*0.1+" + s + "}\nR1 a 0 1k\n.op\n"
+                         "*! let op v v(a)\n*! check v 7 50\n*! tol x 50\n" + t.replace(" 1\n", " 50\n") + "*! temp 0 100\n",
+                         1, "--corners")
+        self.assertAlmostEqual(row(d, "v")["min"][0], 10 - 7.5 + 3.5, places=3)
+
+    def test_refine_grid(self):
+        """Сетка .dc и .ac тоже проверяется, в том числе узкий пик между точками."""
+        self.code("t\nV1 in 0 0\nR1 in z 1k\nD1 0 z DZ\n.model DZ D(Is=1e-14 N=1 BV=12 IBV=5m Rs=5)\n.dc V1 0 30 5\n"
+                  ".meas dc v FIND v(z) AT=12\n*! check v - 12.5\n", 2, "--refine", has="НЕ СОШЛОСЬ")
+        lc = ("t\nV1 in 0 AC 1\nR1 in a 0.002\nL1 a o 10u\nC1 o e 100u\nR2 e 0 0.003\n.ac dec %d 1k 100k\n"
+              ".meas ac pk MAX vdb(o)\n*! check pk - 40\n")
+        self.code(lc % 10, 2, "--refine", has="НЕ СОШЛОСЬ")
+        self.code(lc % 3000, 0, "--refine")
+
+    def test_measure_forms(self):
+        t = "t\nV1 a 0 5\nR1 a b 1k\nR2 b 0 1k\n.tran 1u 1m\n.meas tran d AVG %s FROM=0 TO=1m\n*! check d 2.4 2.6\n"
+        for x in ("v(a,b)", "par('v(a)-v(b)')", 'v("b")'):
+            with self.subTest(x):
+                self.code(t % x, 0)
+        self.code(t % "@r1[i]", 2, has=".save")
+        rc = "t\nV1 in 0 AC 1\nR1 in out 1k\nC1 out 0 159.155n\n.ac dec 100 10 100k\n.meas ac k FIND %s AT=1k\n*! check k 0.4 0.8\n"
+        self.code(rc % "v(out)", 0, has="действительная")
+        self.code(rc % "v(in,out)", 2, has="Ed d 0")
+        self.code(rc % "vm(out)", 0)
+        k = "t\n*! netlist n.cir\n.tran 1u 1m\n*! let tran h v(/in,Net-_R1-Pad2_)\n*! check h 2.4 2.6\n"
+        self.code(k, 0, files={"n.cir": ".title k\nV1 /in 0 DC 5\nR1 /in Net-_R1-Pad2_ 1k\nR2 Net-_R1-Pad2_ 0 1k\n.end\n"})
+
+    def test_notes(self):
+        self.code("t\nV1 a 0 PULSE(0 1 0 0 0 5u 10u)\nR1 a 0 1k\n.tran 1u 200u 0 10n\n.meas tran d AVG v(a) FROM=100u TO=200u\n"
+                  "*! check d 0 1\n", 0, has="фронт PULSE")
+        self.code("t\nV1 a 0 PULSE(1 0 2u 1u 1u 1 2)\nV2 b 0 PULSE(1 0 1u 1u 1u 1 2)\nR1 a 0 1k\nR2 b 0 1k\n.tran 10n 10u\n"
+                  ".meas tran d TRIG v(a) VAL=0.5 FALL=1 TARG v(b) VAL=0.5 FALL=1\n*! check d - 1m\n", 0, has="отрицательное")
+
+    def test_errors_are_2(self):
+        b = "t\nV1 a 0 10 AC 1\nR1 a 0 1k\n%s\n*! check v 9 11\n"
+        self.code(b % "*!netlist x.cir\n.op\n*! let op v v(a)", 2)
+        self.code(b % ".tran 1u ts\n.param ts=1m\n.meas tran v MAX v(a)", 2, "--refine")
+        self.code(b % ".tran 1m\n.meas tran v MAX v(a)", 2, "--refine")
+        self.code(b.replace("9 11", "0 2") % ".ac lin 11 0 1k\n.meas ac v MAX vm(a)", 0, "--plot", "@/a.svg", "vdb(a)")
+        self.assertEqual(run(b % ".op\n*! let op v v(a)", "--mc", "-5")[0], 2)
+
+    def test_json_not_stale(self):
+        with tempfile.TemporaryDirectory() as d:
+            js, p = os.path.join(d, "o.json"), os.path.join(d, "a.cir")
+            good = "t\nV1 a 0 10\nR1 a 0 1k\n.op\n*! let op v v(a)\n*! check v 9 11\n"
+            for text, want in ((good, "PASS"), (good.replace("check v", "check vv"), "НЕ ПРОВЕРЕНО")):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(text)
+                subprocess.run([sys.executable, "-X", "utf8", RUN, p, "--json", js], capture_output=True)
+                with open(js, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["verdict"], want)
+
+    def test_reltol_only_tighter(self):
+        out, _ = self.code(RC + ".options reltol=1e-6\n", 0, "--refine")
+        self.assertIn("reltol 1e-07", out)
+
+    def test_vendor_rating(self):
+        self.code("t\nI1 0 a 1m\nD1 a 0 DX\n.model DX D(Is=1e-14 Iave=1 Vpk=100 mfg=OnSemi type=silicon)\n.op\n"
+                  "*! let op v v(a)\n*! check v 0.5 0.8\n*! compat ltpsa\n", 0, has="iave")
+
+
 class Broken(unittest.TestCase):
     """Сломано нарочно: зелёного итога быть не должно."""
 
@@ -280,8 +466,9 @@ class Broken(unittest.TestCase):
         self.bad(t, 2, "--refine")
 
     def test_timeout(self):
-        self.bad("долго\nV1 in 0 SIN(0 1 1meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 1 0 1n\n.meas tran v MAX v(out)\n"
+        out = self.bad("долго\nV1 in 0 SIN(0 1 1meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 1 0.9999 1n\n.meas tran v MAX v(out)\n"
                  "*! check v 0 2\n", 2, "--timeout", "4")
+        self.assertIn("не уложился", out)
 
 
 if __name__ == "__main__":

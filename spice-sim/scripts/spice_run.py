@@ -9,13 +9,13 @@
 Запуск:   python -X utf8 spice_run.py схема.cir [--corners] [--mc N] [--refine] [--csv ФАЙЛ] [--plot ФАЙЛ.svg ...]
 Коды выхода: 0 — все проверки PASS; 1 — есть FAIL; 2 — НЕ ПРОВЕРЕНО (ошибка схемы, анализа, измерения или самого файла).
 
-Директивы в файле схемы (для ngspice это комментарии):
+Директивы в файле схемы (для ngspice это комментарии; до .end):
   *! check ИМЯ МИН МАКС [пояснение]     предел для измерения; «-» — граница не задана
   *! let АНАЛИЗ ИМЯ ВЫРАЖЕНИЕ           ИМЯ = последняя точка выражения после анализа (op, dc, tran, ac)
   *! tol ЧТО ПРОЦЕНТ                    разброс ±%: параметр из .param или элемент R, L, C, V, I (для --corners и --mc)
   *! range ЧТО МИН МАКС                 то же пределами (питание, нагрузка)
-  *! netlist ФАЙЛ                       взять схему из файла (экспорт KiCad); его анализы и .meas отбрасываются
-  *! temp T1 [T2 ...]                   температуры, °C: расчёт повторяется на каждой
+  *! temp T1 [T2 ...]                   температуры, °C: расчёт на каждой; номинал — ближайшая к 27
+  *! netlist ФАЙЛ                       взять схему из файла (экспорт KiCad); его анализы, .meas и .control отбрасываются
   *! compat РЕЖИМ                       режим совместимости моделей: psa (PSpice), ltpsa (LTspice + PSpice), ...
 
 ЧИТАЕТ файл схемы и подключённые модели. ПИШЕТ только файлы, указанные в --csv, --plot, --json.
@@ -32,19 +32,33 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
-# Множители SPICE. M и m — милли; мега — MEG. Буквы после множителя (10uF, 5kOhm) ngspice не читает.
+NOT = "НЕ ПРОВЕРЕНО"
+FULL = 8            # до стольких параметров углы перебираются полностью (2^8 = 256 прогонов)
+BENT = 6            # при большем числе: сколько немонотонных параметров ещё перебираем полностью
+
+# Множители SPICE. M и m — милли; мега — MEG; A — атто, F — фемто. Буквы после множителя ngspice не читает.
 SUFFIX = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "mil": 25.4e-6, "m": 1e-3, "u": 1e-6, "n": 1e-9,
           "p": 1e-12, "f": 1e-15, "a": 1e-18}
-NUM = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpfa])?[a-zµω°%]*$", re.I)
+NUM = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpfa])?[a-z%]*$", re.I)
+ARG = r"\{[^}]*\}|'[^']*'|[^\s,()]+"           # число или выражение в скобках/кавычках
 ANALYSES = ("op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "disto", "sp")
+TIMEFUN = re.compile(r"\b(pulse|sin|exp|pwl|sffm|am|trnoise|trrandom)\b", re.I)
 # Строки движка, после которых результату нельзя верить, даже если числа напечатаны.
-FATAL = re.compile(r"yyparse|syntax error|not parsed|aborted|timestep too small|no such vector|can't find|could not find|unknown (model|parameter|"
-                   r"subckt|device)|fatal|undefined|cannot (open|find|parse|compute)|no simulations run|iteration limit|"
-                   r"doanalyses|^\s*error|singular matrix|no dc path|unrecogni[sz]ed|too few|too many|incomplete|"
-                   r"formula\(\) error|not enough|expression err", re.I)
-# Из них безобидны сами по себе: неудача одного измерения показывается у самого измерения.
+FATAL = re.compile(r"yyparse|syntax error|not parsed|aborted|timestep too small|no such vector|can't find|could not find|"
+                   r"unknown (model|parameter|subckt|device)|fatal|undefined|cannot (open|find|parse|compute|recover)|"
+                   r"no simulations run|iteration limit|doanalyses|^\s*error|singular matrix|no dc path|unrecogni[sz]ed|"
+                   r"too few|too many|incomplete|formula\(\) error|not enough|expression err|not a valid .* instance line|"
+                   r"non-existent node|has exceeded", re.I)
+# Паспортные поля моделей производителей, которых в расчёте ngspice нет: только предупредить
+RATING = re.compile(r"unrecogni[sz]ed parameter \((iave|vpk|bvcbo|bvceo|bvbe)\)", re.I)
 MEAS_FAIL = re.compile(r"\.?meas\S*\s+\S+\s+(\S+)\b.*fail", re.I)
+COMPAT = re.compile(r"^(ps|lt|hs|spe|ki|eg|s3|ll|xs|a)+$")
+OPTIONS = set("""temp tnom reltol abstol vntol chgtol trtol trtol gmin gminsteps srcsteps itl1 itl2 itl3 itl4 itl5 itl6 method maxord
+ pivtol pivrel klu sparse noacct acct list node nopage nomod opts seed seedinfo savecurrents defl defw defad defas badmos3
+ rshunt cshunt ramptime scale numdgt interp noinit noopiter warn maxwarns autostop minbreak trytocompact xmu keepopinfo
+ indverbosity limpts limtim delmin post width optran nofreqmod cptime convlimit convstep convabsstep autopartial probe""".split())
 
 
 class DeckError(Exception):
@@ -57,6 +71,15 @@ def num(text):
     if not m:
         raise ValueError(text)
     return float(m.group(1)) * SUFFIX.get((m.group(2) or "").lower(), 1.0)
+
+
+def strict(text):
+    """Число в директиве «*!». Здесь запись наша, поэтому «2A», «1M» и «1F» — ошибка, а не атто, милли и фемто."""
+    m = NUM.match(text)
+    if m and m.group(2) and (m.group(2) in "aA" or m.group(2) in ("M", "F")):
+        raise DeckError(f"«{text}»: SPICE прочтёт это как {fmt(num(text))}. Пишите число без единицы (2), милли — m, "
+                        "мега — MEG, фемто — f")
+    return num(text)
 
 
 def fmt(x):
@@ -75,149 +98,190 @@ def fmt(x):
     return f"{x:.5g}"
 
 
+# ------------------------------------------------------------------------------------------ строки SPICE
+
+def strip_comment(s, compat):
+    """Снимает комментарий в конце строки так же, как ngspice: «;», «//», «$» после пробела или запятой.
+
+    Это делается до склейки продолжений: иначе «$ текст» в середине карты съел бы все следующие строки «+».
+    В режиме PSpice «$» без пробела — часть имени узла. Внутри двойных кавычек (пути) не режем.
+    """
+    dollar = r"(?:(?<=[\s,])|^)\$(?=\s|$)" if compat and "ps" in compat else r"(?:(?<=[\s,])|^)\$"
+    for m in re.finditer(r'"[^"]*"|;|//|' + dollar, s):
+        if not m.group().startswith('"'):
+            return s[:m.start()].rstrip()
+    return s.rstrip()
+
+
+def join(lines, first, compat):
+    """Склеивает строки продолжения «+», снимает комментарии. Отдаёт (номер строки, текст); строки «*…» — как есть."""
+    out = []
+    for n, s in enumerate(lines, first):
+        s = s.strip()
+        if s.startswith("*"):
+            out.append((n, s))
+            continue
+        s = strip_comment(s, compat)
+        if s.startswith("+"):
+            # комментарии между строкой и её продолжением SPICE допускает — ищем последнюю не-комментарий
+            k = next((i for i in range(len(out) - 1, -1, -1) if not out[i][1].startswith("*")), None)
+            if k is not None:
+                out[k] = (out[k][0], out[k][1] + " " + s[1:].strip())
+                continue
+        if s:
+            out.append((n, s))
+    return out
+
+
+def read_text(path):
+    """Текст файла: UTF-8, иначе cp1251. DeckError, если не читается ни так, ни так."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    for enc in ("utf-8-sig", "cp1251"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    raise DeckError(f"{path}: кодировка не UTF-8 и не cp1251")
+
+
+def bad_letters(s):
+    """Кириллица или µ там, где SPICE ждёт латиницу. Возвращает виновное слово или None.
+
+    Имена цепей целиком кириллицей разрешены (KiCad их выгружает, ngspice понимает). Запрещены: число с не-латинской
+    буквой («10к»), единица отдельным словом после числа («10 кОм»), слово из букв двух алфавитов («Сin»).
+    """
+    w = s.split()
+    for i, x in enumerate(w):
+        if x.isascii():
+            continue
+        if re.match(r"^[+-]?\.?\d", x) or re.search(r"[={'(,][+-]?\.?\d[\d.]*[^\x00-\x7f]", x) or i == 0:
+            return x
+        if i >= 4 and NUM.match(w[i - 1]) and w[0][0].upper() in "RCLVI":
+            return w[i - 1] + " " + x
+        for run in re.findall(r"[^\W\d_]+", x):
+            if not run.isascii() and re.search(r"[A-Za-z]", run):
+                return x
+    return None
+
+
 # ------------------------------------------------------------------------------------------ разбор файла схемы
 
 class Deck:
-    """Файл схемы: строки без анализов и измерений, отдельно — анализы, измерения и директивы «*!»."""
+    """Файл схемы: тело без анализов и измерений, отдельно — анализы, измерения и директивы «*!»."""
 
     def __init__(self, path):
         self.path = os.path.abspath(path)
-        with open(self.path, "rb") as f:
-            raw = f.read()
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = raw.decode("cp1251")
         self.checks, self.lets, self.vars, self.temps, self.compat = {}, [], {}, [], None
         self.analyses, self.meas, self.body, self.warn = [], [], [], []
-        lines = text.splitlines()
+        self.defs, self.nets = {}, set()
+        lines = read_text(self.path).splitlines()
         if not lines:
             raise DeckError("файл пуст")
         self.title = lines[0].strip()
-        self._check_title()
-        self._split(self._join(lines[1:]))
+        for s in lines:                       # режим нужен раньше разбора: от него зависит смысл «$»
+            m = re.match(r"^\s*\*!\s*compat\s+(\S+)", s, re.I)
+            if m:
+                self.compat = m.group(1).lower()
+                if not COMPAT.match(self.compat):
+                    raise DeckError(f"compat {m.group(1)}: такого режима нет. PSpice — psa, LTspice — ltpsa, HSPICE — hsa")
+        self._split(join(lines[1:], 2, self.compat))
+        self._title(self.title, [s for _, s in self.body], "первая строка файла")
+        self._files()
+        self._look()
         self._validate()
 
-    def _check_title(self):
-        """Первая строка SPICE — всегда заголовок. Элемент или директива там пропали бы без сообщения."""
-        t = self.title
-        if t.startswith("*!"):
-            raise DeckError("первая строка файла — заголовок, директива «*!» в ней не читается: вставьте строку названия")
-        if t.startswith("*") or t.lower().startswith(".title"):
-            return
-        w = t.split()
-        if t.startswith(".") or (len(w) >= 4 and re.match(r"^[RCLVIDQMJXEFGHBKSWTAZ]\w*$", w[0], re.I)
-                                 and any(NUM.match(x) for x in w[3:])):
-            raise DeckError(f"первая строка «{t}» похожа на элемент схемы, а SPICE считает её заголовком и "
-                            "выбрасывает: вставьте первой строкой название")
+    # ---- чтение строк
 
-    def _join(self, lines):
-        """Склеивает строки продолжения «+» и снимает комментарии в конце строки. Отдаёт (номер, строка)."""
-        out = []
-        for n, s in enumerate(lines, 2):
-            s = s.rstrip()
-            if s.lstrip().startswith("+") and out:
-                # комментарии между строкой и её продолжением SPICE допускает — ищем последнюю не-комментарий
-                k = next((i for i in range(len(out) - 1, -1, -1) if not out[i][1].startswith("*")), None)
-                if k is not None:
-                    out[k] = (out[k][0], out[k][1] + " " + s.lstrip()[1:].split(";")[0].strip())
-                    continue
-            s = s.strip()
-            if not s.startswith("*"):
-                s = re.split(r";|\s\$\s", s)[0].rstrip()
-            if s:
-                out.append((n, s))
-        return out
+    def _title(self, t, body, where):
+        """Первая строка SPICE — всегда заголовок. Элемент или директива там пропали бы без сообщения."""
+        msg = f"{where} «{t}» — для SPICE это заголовок, она выбрасывается: вставьте перед ней строку с названием"
+        if t.startswith("*!") or (t.startswith(".") and not t.lower().startswith(".title")):
+            raise DeckError(msg)
+        if t.startswith("*") or t.startswith("."):
+            return
+        w = t.lower().split()
+        nodes = {x for s in body if s[0] != "." for x in s.lower().split()[1:]} | {"0", "gnd"}
+        # Узнаём элемент по узлам: второе и третье слово встречаются в схеме. Либо по виду «R1 a b 10k»
+        if len(w) >= 3 and re.match(r"^[a-z]\w*$", w[0]) and w[1] in nodes and w[2] in nodes:
+            raise DeckError(msg)
+        if len(w) >= 4 and re.match(r"^[rclvidqmjxefghbkswt]\d+$", w[0]) and NUM.match(w[3]):
+            raise DeckError(msg)
 
     def _split(self, lines):
-        depth = 0
+        """Раскладывает строки своего файла: директивы, анализы, измерения, тело."""
+        depth, ended = 0, False
         for n, s in lines:
             low = s.lower()
-            if s.startswith("*!"):
-                w = s[2:].split()
-                if w and w[0].lower() == "netlist":
-                    self._netlist(n, s.split(None, 2)[2] if len(w) > 1 else "")
-                else:
-                    self._directive(n, w)
-                continue
             if s.startswith("*"):
+                if re.match(r"^\*+\s+!\s*(check|let|tol|range|temp|netlist|compat)\b|^\*\*+!", low):
+                    raise DeckError(f"строка {n}: директива пишется слитно, «*!»: {s}")
+                if s.startswith("*!"):
+                    if ended:
+                        raise DeckError(f"строка {n}: директива после .end не читается, перенесите её выше: {s}")
+                    w = s[2:].split()
+                    if w and w[0].lower() == "netlist":
+                        self._netlist(n, s[2:].strip()[7:].strip())
+                    else:
+                        self._directive(n, w)
+                continue
+            if ended:
+                continue
+            if low == ".end":
+                ended = True
                 continue
             if low.startswith(".control"):
                 raise DeckError(f"строка {n}: блок .control не поддерживается — его итог нельзя проверить. "
                                 "Анализ — карточкой (.tran, .ac, .dc, .op), измерения — .meas и «*! let»")
-            if low == ".end":
-                break
-            if not s.isascii():
-                raise DeckError(f"строка {n}: не-латинские символы вне комментария (кириллическая С, К, µ?): {s}")
-            if low.startswith(".subckt"):
-                depth += 1
+            self._letters(f"строка {n}", s)
+            depth += low.startswith(".subckt")
             word = low.split()[0]
-            if depth == 0 and word[1:] in ANALYSES and word[0] == ".":
+            if depth == 0 and word[0] == "." and word[1:] in ANALYSES:
                 self.analyses.append((n, word[1:], s))
             elif depth == 0 and word in (".meas", ".measure"):
-                p = s.split()
-                if len(p) < 4:
-                    raise DeckError(f"строка {n}: неполное измерение: {s}")
-                # .meas не понимает кавычек в v("/net"), а выражение par(...) — наоборот, без них не разберётся
-                if "par(" not in low:
-                    s = re.sub(r'\b(v[a-z]*)\(\s*"([^"]+)"\s*\)', r"\1(\2)", s, flags=re.I)
-                self.meas.append((n, p[1].lower(), p[2].lower(), s))
+                self._meas(n, s)
+            elif word == ".step":
+                raise DeckError(f"строка {n}: .step — команда LTspice, ngspice её не выполняет: "
+                                "используйте «*! range» / «*! tol» с --corners")
             else:
-                if word == ".step":
-                    raise DeckError(f"строка {n}: .step — команда LTspice, ngspice её не выполняет: "
-                                    "используйте «*! range» / «*! tol» с --corners")
-                self.body.append((n, s))
-            if low.startswith(".ends"):
-                depth -= 1
-            self._lint(n, s)
-
-    def _netlist(self, n, name):
-        """Вставляет чужую схему без заголовка, анализов, измерений и .end: они задаются в этом файле."""
-        p = os.path.join(os.path.dirname(self.path), name.strip().strip('"'))
-        try:
-            with open(p, encoding="utf-8-sig") as f:
-                lines = f.read().splitlines()
-        except (OSError, UnicodeDecodeError) as e:
-            raise DeckError(f"строка {n}: не читается схема {p}: {e}") from None
-        depth, skip = 0, []
-        for k, s in self._join(lines[1:]):
-            low = s.lower()
-            if low == ".end":
-                break
-            if s.startswith("*"):
-                continue
-            word = low.split()[0]
-            if low.startswith(".control"):
-                raise DeckError(f"{os.path.basename(p)}, строка {k}: блок .control не поддерживается")
-            depth += low.startswith(".subckt")
-            if depth == 0 and word[0] == "." and (word[1:] in ANALYSES or word in
-                                                  (".meas", ".measure", ".probe", ".save", ".print", ".plot", ".step")):
-                skip.append(s)
-            else:
-                self.body.append((k, s))
-                self._lint(k, s)
+                self.body.append((f"строка {n}", s))
             depth -= low.startswith(".ends")
-        if skip:
-            self.warn.append(f"из {os.path.basename(p)} не взято: " + "; ".join(skip))
 
-    def _lint(self, n, s):
-        """Числа, которые SPICE читает не так, как инженер: 1M — милли, 1F — фемто, 4k7 — не 4,7k."""
-        w = s.split()
-        if w[0][0].upper() not in "RCL" or len(w) < 4:
-            return
-        v, k = w[3], w[0][0].upper()
-        if k in "RL" and re.match(r"^[\d.]+M(ohm)?$", v):
-            self.warn.append(f"строка {n}: «{v}» — это МИЛЛИ, а не мега (мега — MEG): {s}")
-        if k == "C" and re.match(r"^[\d.]+F$", v, re.I):
-            self.warn.append(f"строка {n}: «{v}» — это ФЕМТОфарады, а не фарады: {s}")
-        if re.match(r"^\d+[RKMUNP]\d+$", v, re.I):
-            raise DeckError(f"строка {n}: запись «{v}» неоднозначна для SPICE, напишите через точку (4.7k): {s}")
+    @staticmethod
+    def _letters(where, s):
+        x = bad_letters(s)
+        if x:
+            raise DeckError(f"{where}: не-латинская буква в «{x}»; SPICE множитель не поймёт (10к станет 10): {s}")
+
+    def _meas(self, n, s):
+        """Одно .meas: приводит запись имён цепей к понятной ngspice и отсекает формы, которые молча дают не то."""
+        p = s.split()
+        if len(p) < 4:
+            raise DeckError(f"строка {n}: неполное измерение: {s}")
+        kind, name = p[1].lower(), p[2].lower()
+        if "par(" not in s.lower():
+            # Напряжение между узлами .meas не понимает; par('v("a","b")') — понимает, но в .ac даёт действительную часть
+            pair = re.compile(r'\b(v[a-z]*)\(\s*"?([^\s"(),]+)"?\s*,\s*"?([^\s"(),]+)"?\s*\)', re.I)
+            if pair.search(s):
+                if kind in ("ac", "sp", "noise"):
+                    raise DeckError(f"строка {n}: разность узлов в .meas {kind} не измеряется. Добавьте «Ed d 0 a b 1» "
+                                    f"и измеряйте vm(d) или vdb(d): {s}")
+                s = pair.sub(r"""par('v("\2","\3")')""", s)
+            else:
+                # кавычек в v("/net") .meas не понимает, а выражение par(...) — наоборот, без них не разберётся
+                s = re.sub(r'\b(v[a-z]*)\(\s*"([^"]+)"\s*\)', r"\1(\2)", s, flags=re.I)
+        if kind == "ac" and re.search(r"(?<![\w.])(v|i)\(", s, re.I):
+            self.warn.append(f"строка {n}: в .meas ac запись v(..) и i(..) — действительная часть; модуль — vm(..), дБ — vdb(..)")
+        m = re.search(r"@[\w.]+\[\w+\]", s)
+        if m and not any(x.lower().startswith(".save") and m.group().lower() in x.lower() for _, x in self.body):
+            raise DeckError(f"строка {n}: {m.group()} в .meas без строки «.save all {m.group()}» выше молча даёт 0")
+        self.meas.append((n, kind, name, s))
 
     def _directive(self, n, w):
         try:
             k, a = w[0].lower(), w[1:]
             if k == "check":
-                lo, hi = (None if x == "-" else num(x) for x in a[1:3])
+                lo, hi = (None if x == "-" else strict(x) for x in a[1:3])
                 if lo is None and hi is None or (lo is not None and hi is not None and lo > hi):
                     raise ValueError("пределы")
                 if a[0].lower() in self.checks:
@@ -226,30 +290,195 @@ class Deck:
             elif k == "let":
                 if a[0].lower() not in ANALYSES or len(a) < 3:
                     raise ValueError("анализ")
-                # а в let имя цепи с «/», «-», «+» без кавычек читается как арифметика
-                expr = re.sub(r'\b(v[a-z]*)\(\s*([^\s"(),]*[^\w\s"(),.#][^\s"(),]*)\s*\)', r'\1("\2")',
-                              " ".join(a[2:]), flags=re.I)
+                # в let имя цепи с «/», «-», «+» без кавычек читается как арифметика
+
+                def quote(m):
+                    return m.group(1) + "(" + ",".join(
+                        x if re.match(r"^\w+$", x) else f'"{x}"' for x in re.split(r"\s*,\s*", m.group(2))) + ")"
+                expr = re.sub(r'\b(v[a-z]*)\(\s*([^\s"(),]+(?:\s*,\s*[^\s"(),]+)?)\s*\)', quote, " ".join(a[2:]), flags=re.I)
                 self.lets.append((n, a[0].lower(), a[1].lower(), expr))
-            elif k == "tol":
-                p = float(a[1].rstrip("%"))
-                if not 0 < p < 100:
-                    raise ValueError("процент")
-                self.vars[a[0].lower()] = ("tol", p)
-            elif k == "range":
-                lo, hi = num(a[1]), num(a[2])
-                if lo > hi:
-                    raise ValueError("мин > макс")
-                self.vars[a[0].lower()] = ("range", lo, hi)
+            elif k in ("tol", "range"):
+                if a[0].lower() in self.vars:
+                    raise DeckError(f"строка {n}: разброс {a[0]} задан дважды")
+                if k == "tol":
+                    p = float(a[1].rstrip("%"))
+                    if not 0 < p < 100:
+                        raise ValueError("процент")
+                    self.vars[a[0].lower()] = ("tol", p)
+                else:
+                    lo, hi = strict(a[1]), strict(a[2])
+                    if lo > hi:
+                        raise ValueError("мин > макс")
+                    self.vars[a[0].lower()] = ("range", lo, hi)
             elif k == "temp":
-                self.temps = [float(x) for x in a]
+                self.temps = sorted((float(x) for x in a), key=lambda t: abs(t - 27))
                 if not self.temps:
                     raise ValueError("нет температур")
-            elif k == "compat":
-                self.compat = a[0].lower()
-            else:
+            elif k != "compat":
                 raise ValueError("неизвестная директива")
         except (IndexError, ValueError) as e:
             raise DeckError(f"строка {n}: не понята директива «*! {' '.join(w)}» ({e})") from None
+
+    def _netlist(self, n, name):
+        """Вставляет чужую схему без заголовка, анализов, измерений, .control и .end: они задаются в своём файле."""
+        p = os.path.join(os.path.dirname(self.path), name.strip("\"'"))
+        if not name or not os.path.isfile(p):
+            raise DeckError(f"строка {n}: нет файла схемы {p}")
+        base, lines = os.path.basename(p), read_text(p).splitlines()
+        depth, skip, control, mine = 0, [], None, []
+        for k, s in join(lines[1:], 2, self.compat):
+            low, where = s.lower(), f"{base}, строка {k}"
+            if s.startswith("*"):
+                if s.startswith("*!"):
+                    raise DeckError(f"{where}: директивы «*!» пишутся в своём файле, здесь они не читаются: {s}")
+                continue
+            if control is not None:
+                if low.startswith(".endc"):
+                    skip.append(".control {" + "; ".join(control) + "}")
+                    control = None
+                else:
+                    control.append(s)
+                continue
+            if low.startswith(".control"):
+                control = []
+                continue
+            if low == ".end":
+                break
+            self._letters(where, s)
+            word = low.split()[0]
+            depth += low.startswith(".subckt")
+            if depth == 0 and word[0] == "." and (word[1:] in ANALYSES or word in
+                                                  (".meas", ".measure", ".probe", ".save", ".print", ".plot", ".step")):
+                skip.append(s)
+            else:
+                mine.append((where, s))
+            depth -= low.startswith(".ends")
+        if control is not None:
+            raise DeckError(f"{base}: блок .control не закрыт (.endc)")
+        if lines:
+            self._title(lines[0].strip(), [s for _, s in mine], f"{base}: первая строка")
+        self.body += mine
+        if skip:
+            self.warn.append(f"из {base} не взято: " + "; ".join(skip))
+
+    # ---- проверка содержимого
+
+    def _files(self):
+        """Собирает определения .model и .subckt из схемы и подключённых файлов; ищет в них то, что ломает расчёт молча."""
+        seen = set()
+
+        def scan(rows, folder):
+            stack, buf = [], []
+            for where, s in rows:
+                w = s.split()
+                low = w[0].lower()
+                if low == ".subckt" and len(w) > 1:
+                    if not stack:
+                        buf = []
+                    stack.append(w[1].lower())
+                if stack:
+                    buf.append(" ".join(s.lower().split()))
+                if low == ".model" and not stack and len(w) > 2:
+                    self._define(where, "model", w[1].lower(), " ".join(s.lower().split()))
+                if low == ".ends" and stack:
+                    name = stack.pop()
+                    if not stack:
+                        self._define(where, "subckt", name, "\n".join(buf))
+                if low in (".include", ".inc", ".lib") and len(w) > 1:
+                    m = re.match(r'^\S+\s+("[^"]+"|\'[^\']+\'|\S+)(.*)$', s)
+                    name, section = m.group(1).strip("\"'"), m.group(2).strip()
+                    p = next((x for x in (os.path.join(folder, name), os.path.join(os.path.dirname(self.path), name))
+                              if os.path.isfile(x)), None)
+                    if p and not (low == ".lib" and section) and os.path.abspath(p).lower() not in seen:
+                        seen.add(os.path.abspath(p).lower())
+                        b = os.path.basename(p)
+                        rows2 = [(f"{b}, строка {k}", t) for k, t in join(read_text(p).splitlines(), 1, self.compat)
+                                 if not t.startswith("*")]
+                        for wh, t in rows2:
+                            first = t.lower().split()[0]
+                            if first == ".control" or (first[1:] in ANALYSES and first[0] == "."):
+                                raise DeckError(f"{wh}: в подключённом файле {first}; подключается только модель. "
+                                                "Для целой схемы — «*! netlist»")
+                            self._letters(wh, t)
+                        scan(rows2, os.path.dirname(p))
+        scan(self.body, os.path.dirname(self.path))
+
+    def _define(self, where, kind, name, text):
+        old = self.defs.get((kind, name))
+        if old and old != text:
+            raise DeckError(f"{where}: .{kind} {name} определён дважды и по-разному; ngspice молча берёт первый")
+        self.defs[(kind, name)] = text
+
+    def _look(self):
+        """Строки верхнего уровня: номиналы, которые SPICE читает не так, пропавшие значения, опечатки."""
+        uic = any(k == "tran" and re.search(r"\buic\b", s, re.I) for _, k, s in self.analyses)
+        tran = any(k == "tran" for _, k, _ in self.analyses)
+        depth, count = 0, {}
+        text = " ".join([s for _, s in self.body] + [m[3] for m in self.meas] + [x[3] for x in self.lets]).lower()
+        for t in re.findall(r"[^\s(),\"'{}=]+", text):
+            count[t] = count.get(t, 0) + 1
+        for where, s in self.body:
+            low, w = s.lower(), s.split()
+            depth += low.startswith(".subckt")
+            inside, k = depth > 0, w[0][0].upper()
+            depth -= low.startswith(".ends")
+            if low.startswith(".param"):
+                for name, v in re.findall(r"([\w.]+)\s*=\s*([^\s{}'\"=]+)", s):
+                    self._value(where, name, v, s, soft=True)
+            if low.startswith(".option"):
+                for name in re.findall(r"(?:^|\s)([a-z]\w*)(?=\s*=|\s|$)", re.sub(r"=\s*\S+", "= ", low.split(None, 1)[-1])):
+                    if name not in OPTIONS:
+                        self.warn.append(f"{where}: неизвестная опция {name} — ngspice пропустит её молча: {s}")
+            if k not in "RCLVIX" or inside or s[0] == ".":
+                continue
+            if k == "X":
+                self._xparams(where, s)
+                continue
+            if len(w) < 4:
+                raise DeckError(f"{where}: у элемента нет номинала (ngspice его выбросит или примет за 0): {s}")
+            v = w[4] if w[3].lower() == "dc" and len(w) > 4 else w[3]
+            self._value(where, w[0], v, s)
+            for name, x in re.findall(r"\b([rlc])\s*=\s*([^\s{}'\"=]+)", s, re.I):
+                self._value(where, name, x, s)
+            if k in "VI":
+                m = re.search(r"\bac\s+(\S+)", s, re.I)
+                if m:
+                    self._value(where, "AC", m.group(1), s)
+                m = re.search(r"\bpulse\s*\(?\s*((?:" + ARG + r"|[\s,])+)", s, re.I)
+                a = re.findall(ARG, m.group(1)) if m else []
+                if tran and m and any(NUM.match(x) and num(x) == 0 for x in a[3:5]):
+                    self.warn.append(f"{where}: фронт PULSE равен 0 — ngspice возьмёт шаг .tran, и ширина импульса "
+                                     f"вырастет; задайте фронты явно (10n): {s}")
+            if k in "CL" and tran and not uic and re.search(r"\bic\s*=", low):
+                self.warn.append(f"{where}: IC= без UIC в .tran не действует; нужен UIC или «.ic v(узел)=..»: {s}")
+            for x in w[1:3]:
+                if count.get(x.lower(), 0) < 2 and x.lower() not in ("0", "gnd") and "unconnected" not in x.lower():
+                    self.warn.append(f"{where}: узел {x} встречается один раз — опечатка в имени?: {s}")
+
+    def _value(self, where, name, v, s, soft=False):
+        """Одно значение: 2A — атто, 1M — милли, 1F — фемто, 4k7 — не 4,7k."""
+        if re.match(r"^[+-]?[\d.]+(e[+-]?\d+)?A(mp\w*)?$", v, re.I):
+            raise DeckError(f"{where}: «{v}» — это АТТО (2A = 2e-18); ток писать числом без единицы: {s}")
+        if re.match(r"^\d+[RKMUNP]\d+$", v, re.I):
+            raise DeckError(f"{where}: запись «{v}» SPICE читает неверно, напишите через точку (4.7k): {s}")
+        if re.match(r"^[\d.]+M([Oo][Hh][Mm]s?)?$", v):
+            self.warn.append(f"{where}: {name}={v} — это МИЛЛИ, а не мега (мега — MEG): {s}")
+        if re.match(r"^[\d.]+F$", v):
+            self.warn.append(f"{where}: {name}={v} — это ФЕМТО (1e-15), а не фарады: {s}")
+
+    def _xparams(self, where, s):
+        """Параметр в вызове подсхемы, которого в ней нет, ngspice пропускает молча."""
+        head = re.split(r"\bparams:", re.sub(r"\s*=\s*", "=", s), flags=re.I)
+        w = [x for part in head for x in part.split()]
+        sub = next((x.lower() for x in reversed(w) if "=" not in x), "")
+        d = self.defs.get(("subckt", sub))
+        if not d:
+            return
+        known = set(re.findall(r"([\w.]+)\s*=", d.split("\n")[0])) | {"m"}
+        for x in w:
+            if "=" in x and x.split("=")[0].lower() not in known:
+                raise DeckError(f"{where}: у подсхемы {sub} нет параметра {x.split('=')[0]} "
+                                f"(есть: {', '.join(sorted(known - {'m'})) or 'никаких'}): {s}")
 
     def _validate(self):
         if not self.analyses:
@@ -259,35 +488,36 @@ class Deck:
         for x in names:
             if names.count(x) > 1:
                 raise DeckError(f"имя измерения «{x}» использовано дважды")
-        for n, kind, name, _ in self.meas:
+        for n, kind, name, _ in self.meas + self.lets:
             if kinds.count(kind) != 1:
                 raise DeckError(f"строка {n}: измерение {name} относится к анализу .{kind}, а их в файле {kinds.count(kind)}: "
                                 "нужен ровно один (второй такой же анализ — в отдельном файле)")
-        for n, kind, name, _ in self.lets:
-            if kinds.count(kind) != 1:
-                raise DeckError(f"строка {n}: «let {name}» относится к анализу .{kind}, а их в файле {kinds.count(kind)}")
         for c in self.checks:
             if c not in names:
                 raise DeckError(f"check {c}: нет измерения с таким именем (.meas или «*! let»)")
-        # Номиналы изменяемых параметров: берутся из .param верхнего уровня
+        if self.temps:
+            t = [s for _, s in self.body if s.lower().startswith(".temp")]
+            if t:
+                self.body = [x for x in self.body if not x[1].lower().startswith(".temp")]
+                self.warn.append(f"{'; '.join(t)} отброшено: температуры заданы в «*! temp»")
+        # Номиналы изменяемых параметров: из последнего .param верхнего уровня (так читает ngspice) или из элемента
         self.nominal = {}
         for p in self.vars:
             v = self._param(p)
-            if v is None:
-                raise DeckError(f"{p} из tol/range: нет такого числа ни в .param, ни у элемента R/L/C/V/I верхнего уровня "
-                                "(формула не годится: вынесите число в .param)")
             self.nominal[p] = v
             r = self.vars[p]
             if r[0] == "range" and not r[1] <= v <= r[2]:
                 raise DeckError(f"номинал {p}={v:g} вне своего range {r[1]:g}…{r[2]:g}")
 
-    def _param_lines(self):
-        """Индексы строк .param вне подсхем."""
+    # ---- изменяемые параметры
+
+    def _top(self, start=None):
+        """Индексы строк вне подсхем; start — только начинающиеся так."""
         depth = 0
         for i, (_, s) in enumerate(self.body):
             low = s.lower()
             depth += low.startswith(".subckt")
-            if depth == 0 and low.startswith(".param"):
+            if depth == 0 and (start is None or low.startswith(start)):
                 yield i
             depth -= low.startswith(".ends")
 
@@ -297,28 +527,37 @@ class Deck:
 
     def _element(self, name):
         """(строка, начало, конец) числа-номинала элемента R/L/C/V/I верхнего уровня; None, если его нет."""
-        depth = 0
-        for i, (_, s) in enumerate(self.body):
-            low = s.lower()
-            depth += low.startswith(".subckt")
-            if depth == 0 and name[0] in "rlcvi" and low.split()[0] == name:
-                m = re.match(r"^\S+\s+\S+\s+\S+\s+(?:dc\s+)?(\S+)", s, re.I)
-                if m and NUM.match(m.group(1)):
-                    return i, m.start(1), m.end(1)
-                return None
-            depth -= low.startswith(".ends")
+        for i in self._top():
+            s = self.body[i][1]
+            if name[0] not in "rlcvi" or s.lower().split()[0] != name:
+                continue
+            m = re.match(r"^\S+\s+\S+\s+\S+\s+(?:dc\s+)?(\S+)", s, re.I)
+            if not m or not NUM.match(m.group(1)):
+                return None       # «VCC vcc 0 {VCC}»: номинал берётся из одноимённого параметра
+            # Число DC у источника с PULSE/SIN в .tran не действует: углы прошли бы вхолостую
+            if name[0] in "vi" and TIMEFUN.search(s[m.end(1):]) and any(k == "tran" for _, k, _ in self.analyses):
+                raise DeckError(f"{name} из tol/range: в .tran действует PULSE/SIN/PWL, а не число DC; "
+                                f"вынесите уровни в .param: {s}")
+            if any(k == "dc" and name in c.lower().split() for _, k, c in self.analyses):
+                raise DeckError(f"{name} из tol/range: этот источник перебирает .dc, разброс не подействует")
+            return i, m.start(1), m.end(1)
         return None
 
     def _param(self, name):
-        for i in self._param_lines():
-            m = self._param_re(name).search(self.body[i][1])
-            if m:
+        val = None
+        for i in self._top(".param"):
+            for m in self._param_re(name).finditer(self.body[i][1]):
                 try:
-                    return num(m.group(2))
+                    val = num(m.group(2))
                 except ValueError:
-                    return None
+                    raise DeckError(f"{name} из tol/range задан формулой; вынесите число в отдельный .param") from None
         e = self._element(name)
-        return num(self.body[e[0]][1][e[1]:e[2]]) if e else None
+        if val is not None and e:
+            raise DeckError(f"{name} из tol/range — и параметр, и элемент: переименуйте параметр")
+        if val is None and not e:
+            raise DeckError(f"{name} из tol/range: нет такого числа ни в .param, ни у элемента R/L/C/V/I верхнего уровня "
+                            "(формула не годится: вынесите число в .param)")
+        return val if val is not None else num(self.body[e[0]][1][e[1]:e[2]])
 
     def limits(self, name):
         """Нижняя и верхняя граница изменяемого параметра."""
@@ -328,51 +567,95 @@ class Deck:
         d = abs(v) * r[1] / 100
         return v - d, v + d
 
+    # ---- текст для ngspice
+
+    def reltol(self):
+        """reltol для проверки сходимости: вдесятеро строже заданного, не слабее 1e-4 и не мельче 1e-7."""
+        v = 1e-3
+        for _, s in self.body:
+            if s.lower().startswith(".option"):
+                for m in re.finditer(r"\breltol\s*=\s*(\S+)", s, re.I):
+                    try:
+                        v = num(m.group(1))
+                    except ValueError:
+                        pass
+        return max(1e-7, min(1e-4, v / 10))
+
     def render(self, analysis, override=None, temp=None, refine=False):
         """Текст схемы с ОДНИМ анализом и его измерениями: при нескольких анализах сразу ngspice молча теряет .meas."""
         body = [s for _, s in self.body]
         for name, val in (override or {}).items():
-            for i in self._param_lines():
-                body[i], k = self._param_re(name).subn(lambda m: f"{m.group(1)}{val:.12g}", body[i])
-                if k:
-                    break
-            else:
-                i, a, b = self._element(name)
+            e = self._element(name)
+            if e:
+                i, a, b = e
                 body[i] = f"{body[i][:a]}{val:.12g}{body[i][b:]}"
+                continue
+            for i in self._top(".param"):
+                body[i] = self._param_re(name).sub(lambda m: f"{m.group(1)}{val:.12g}", body[i])
         _, kind, card = analysis
-        out = [self.title or "circuit"] + body
+        title = self.title.lstrip("*. ") or "circuit"
+        out = ["* " + title] + body
         if temp is not None:
             out.append(f".options temp={temp:g}")
         if refine:
-            out.append(".options reltol=1e-4")
-            if kind == "tran":
-                card = self._finer(card)
+            out.append(f".options reltol={self.reltol():g}")
+            card = finer(card, kind)
         out.append(card)
-        out += [s for _, k, _, s in self.meas if k == kind]
+        for _, k, name, s in self.meas:
+            if k == kind:
+                out.append(s)
+                # Границы окна, заданные формулой, считает сам ngspice — их значения нужны для проверки окна
+                for tag, x in window(s).items():
+                    if not NUM.match(x):
+                        out.append(f".meas {kind} zz_{tag}_{name} PARAM='{x.strip(chr(123) + chr(125) + chr(39))}'")
         return out + [".end"]
 
-    @staticmethod
-    def tran_stop(card):
-        """Конечное время .tran числом; None, если задано формулой."""
-        w = re.findall(r"\{[^}]*\}|'[^']*'|\S+", card)
-        try:
-            return num(w[2])
-        except (IndexError, ValueError):
-            return None
 
-    @staticmethod
-    def _finer(card):
-        """.tran с наибольшим шагом вчетверо меньше исходного."""
-        w = re.findall(r"\{[^}]*\}|'[^']*'|\S+", card)
-        uic = [x for x in w[1:] if x.lower() == "uic"]
-        a = [x for x in w[1:] if x.lower() != "uic"]
+def window(meas):
+    """Окно измерения: {'from': текст, 'to': текст} — только то, что задано."""
+    return {m.group(1).lower(): m.group(2)
+            for m in re.finditer(r"\b(from|to)\s*=\s*(\{[^}]*\}|'[^']*'|\S+)", meas, re.I)}
 
-        def val(x):
-            return x.strip("{}'") if x[0] in "{'" else repr(num(x))
-        step, stop = val(a[0]), val(a[1])
-        start = val(a[2]) if len(a) > 2 else "0"
-        tmax = val(a[3]) if len(a) > 3 else f"min({step},(({stop})-({start}))/50)"
-        return " ".join([w[0], "{" + step + "}", "{" + stop + "}", "{" + start + "}", "{(" + tmax + ")/4}"] + uic)
+
+def expr(x):
+    """Аргумент карты анализа как текст для формулы в {}: снимает {} и '', число приводит к обычной записи."""
+    return f"({x[1:-1]})" if x[0] in "{'" else repr(num(x))
+
+
+def finer(card, kind):
+    """Карта анализа с более мелкой сеткой: .tran — наибольший шаг вчетверо мельче, .dc — шаг вчетверо мельче,
+    .ac — точек в 16 раз больше и не кратно исходному (иначе пик между точками снова окажется между точками)."""
+    w = re.findall(r"\{[^}]*\}|'[^']*'|\S+", card)
+    try:
+        if kind == "tran":
+            uic = [x for x in w[1:] if x.lower() == "uic"]
+            a = [x for x in w[1:] if x.lower() != "uic"]
+            step, stop = expr(a[0]), expr(a[1])
+            start = expr(a[2]) if len(a) > 2 else "0"
+            tmax = expr(a[3]) if len(a) > 3 else f"min({step},({stop}-{start})/50)"
+            return " ".join([w[0], "{" + step + "}", "{" + stop + "}", "{" + start + "}", "{(" + tmax + ")/4}"] + uic)
+        if kind == "dc":
+            if len(w) not in (5, 9):
+                raise ValueError(card)
+            for i in range(4, len(w), 4):
+                w[i] = "{" + expr(w[i]) + "/4}"
+            return " ".join(w)
+        if kind == "ac":
+            n = int(num(w[2]))
+            w[2] = str((n - 1) * 16 + 1 if w[1].lower() == "lin" else n * 16 + 1)
+            return " ".join(w)
+    except (IndexError, ValueError):
+        raise DeckError(f"--refine: не понята карта анализа: {card}") from None
+    return card
+
+
+def tran_stop(card):
+    """Конечное время .tran числом; None, если задано формулой."""
+    w = re.findall(r"\{[^}]*\}|'[^']*'|\S+", card)
+    try:
+        return num(w[2])
+    except (IndexError, ValueError):
+        return None
 
 
 # ------------------------------------------------------------------------------------------ движок (дочерний процесс)
@@ -424,7 +707,7 @@ class Engine:
             self.cmd(f"codemodel '{cm}'".replace("\\", "/"))
         if compat:
             self.cmd(f"set ngbehavior={compat}")
-        self.startup = self.take()
+        self.take()
 
     def _char(self, s, i, u):
         self.log.append(s.decode("utf-8", "replace"))
@@ -444,37 +727,37 @@ class Engine:
         self.log = []
         return out
 
-    def vectors(self, names=None):
-        """Все (или названные) векторы текущего графика: имя -> список; комплексные — модуль."""
-        plot = self.d.ngSpice_CurPlot()
-        if plot == b"const":
-            return {}
-        res = {}
-        if names is None:
-            p, names, i = self.d.ngSpice_AllVecs(plot), [], 0
-            while p and p[i]:
-                names.append(p[i].decode("utf-8", "replace"))
-                i += 1
+    def names(self):
+        p, out, i = self.d.ngSpice_AllVecs(self.d.ngSpice_CurPlot()), [], 0
+        while p and p[i]:
+            out.append(p[i].decode("utf-8", "replace"))
+            i += 1
+        return out
+
+    def vectors(self, names):
+        """Названные векторы текущего графика: имя -> список; комплексные — модуль."""
+        plot, res = self.d.ngSpice_CurPlot(), {}
         for n in names:
             v = self.d.ngGet_Vec_Info(plot + b"." + n.encode())
             if not v or v.contents.length <= 0:
                 continue
             v = v.contents
             if v.real:
-                res[n] = [v.real[k] for k in range(v.length)]
+                res[n] = v.real[:v.length]
             elif v.comp:
-                res[n] = [math.hypot(v.comp[2 * k], v.comp[2 * k + 1]) for k in range(v.length)]
+                c = C.cast(v.comp, C.POINTER(C.c_double))
+                res[n] = [math.hypot(c[2 * k], c[2 * k + 1]) for k in range(v.length)]
         return res
 
     def run(self, lines, lets, want_vectors):
-        """Один анализ. Возвращает измерения, жалобы движка и, если нужно, векторы."""
+        """Один анализ. Возвращает измерения, вывод движка, границы оси X и, если нужно, векторы."""
         arr = (C.c_char_p * (len(lines) + 1))(*[x.encode("utf-8") for x in lines], None)
         self.d.ngSpice_Circ(arr)
         log = self.take()
         if not self.dead:
             self.cmd("run")
             log += self.take()
-        out = {"meas": {}, "log": log, "vec": {}, "points": 0, "last": None}
+        out = {"meas": {}, "log": log, "vec": {}, "points": 0, "axis": None}
         for s in log:
             m = re.match(r"^\s*([A-Za-z_][\w.#]*)\s+=\s+([-+]?(?:\d[\d.]*(?:e[-+]?\d+)?|nan|inf\w*))", s, re.I)
             if m:
@@ -483,13 +766,16 @@ class Engine:
             if m:
                 out["points"] = int(m.group(1))
         if not self.dead and self.d.ngSpice_CurPlot() != b"const":
-            t = self.d.ngGet_Vec_Info(self.d.ngSpice_CurPlot() + b".time")
-            if t and t.contents.length > 0 and t.contents.real:
-                out["last"] = t.contents.real[t.contents.length - 1]
+            names = self.names()
+            ax = [n for n in names if n in ("time", "frequency") or n.endswith("-sweep")]
+            x = self.vectors(ax[:1])
+            if x:
+                v = x[ax[0]]
+                out["axis"] = [min(v), max(v), v[-1]]
             if want_vectors:
-                out["vec"] = self.vectors()
-            for name, expr in lets:
-                self.cmd(f"let zz_{name} = {expr}")
+                out["vec"] = self.vectors(names)
+            for name, e in lets:
+                self.cmd(f"let zz_{name} = {e}")
                 v = self.vectors([f"zz_{name}"])
                 if v:
                     out["meas"][name] = v[f"zz_{name}"][-1]
@@ -508,7 +794,6 @@ def worker(job_path):
     os.chdir(job["cwd"])          # относительные .include и .lib — от папки файла схемы
     eng = Engine(job["dll"], job["compat"])
     with open(job_path + ".out", "w", encoding="utf-8") as f:
-        f.write(json.dumps({"startup": eng.startup}) + "\n")
         for t in job["tasks"]:
             if eng.dead:
                 break
@@ -518,21 +803,24 @@ def worker(job_path):
     os._exit(0)                   # мимо выгрузки DLL: она после расчётов иногда роняет процесс
 
 
-def execute(deck, dll, tasks, timeout):
-    """Запускает дочерний процесс, собирает ответы. На задания без ответа — None."""
+def execute(deck, dll, tasks, deadline):
+    """Запускает дочерний процесс, собирает ответы и пояснение. На задания без ответа — None."""
     fd, path = tempfile.mkstemp(suffix=".json", prefix="spice_")
     os.close(fd)
     try:
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"cwd": os.path.dirname(deck.path), "dll": dll, "compat": deck.compat, "tasks": tasks}, f)
-        note = ""
+        note, left = "", deadline - time.monotonic()
+        late = "расчёт не уложился в --timeout и остановлен"
+        if left <= 0:
+            return [None] * len(tasks), late
         try:
             p = subprocess.run([sys.executable, "-X", "utf8", os.path.abspath(__file__), "--worker", path],
-                               capture_output=True, timeout=timeout)
+                               capture_output=True, timeout=left)
             if p.returncode:
                 note = f"процесс ngspice упал, код {p.returncode}: {p.stderr.decode('utf-8', 'replace')[-400:]}"
         except subprocess.TimeoutExpired:
-            note = f"расчёт не уложился в {timeout:g} с и остановлен"
+            note = late
         res = []
         if os.path.exists(path + ".out"):
             with open(path + ".out", encoding="utf-8") as f:
@@ -541,8 +829,7 @@ def execute(deck, dll, tasks, timeout):
                         res.append(json.loads(line))
                     except ValueError:
                         break
-        start = res.pop(0)["startup"] if res else []
-        return start, res + [None] * (len(tasks) - len(res)), note
+        return res + [None] * (len(tasks) - len(res)), note
     finally:
         for x in (path, path + ".out"):
             if os.path.exists(x):
@@ -552,17 +839,23 @@ def execute(deck, dll, tasks, timeout):
 # ------------------------------------------------------------------------------------------ прогоны и вердикт
 
 def complaints(log):
-    """Строки движка, после которых результат под вопросом."""
-    out = []
+    """(строки, после которых результат под вопросом; остальные предупреждения движка)."""
+    bad, warn = [], []
     for i, s in enumerate(log):
-        if MEAS_FAIL.search(s):
+        t = s.strip()
+        if MEAS_FAIL.search(s) or s.startswith("Circuit:"):      # «Circuit: …» — эхо заголовка, в нём любые слова
             continue
-        if FATAL.search(s) and s.strip() not in out:
-            out.append(s.strip())
-            # Разбор выражения: какое именно место не понято, движок пишет следующей строкой
-            if "yyparse" in s.lower() and i + 1 < len(log):
-                out.append("    место: " + log[i + 1].strip())
-    return out
+        if RATING.search(s):
+            warn.append(t)
+        elif FATAL.search(s):
+            if t not in bad:
+                bad.append(t)
+                # Разбор выражения: какое именно место не понято, движок пишет следующей строкой
+                if "yyparse" in s.lower() and i + 1 < len(log):
+                    bad.append("    место: " + log[i + 1].strip())
+        elif re.match(r"\s*warning", s, re.I) and "redefinition" not in s and t not in warn:
+            warn.append(t)
+    return bad, warn
 
 
 def why_missing(log, name):
@@ -570,45 +863,79 @@ def why_missing(log, name):
     for i, s in enumerate(log):
         m = MEAS_FAIL.search(s)
         if m and m.group(1).lower() == name:
-            return (log[i - 1].strip() + " — " if i else "") + s.strip()
+            return "ngspice: " + (log[i - 1].strip() + " — " if i else "") + s.strip()
     return ""
 
 
-def simulate(deck, dll, cases, timeout, vec_first=False):
+def check_window(name, s, got, axis):
+    """Окно FROM/TO обязано лежать внутри расчёта: снаружи MAX, MIN, PP, AVG молча дают 0. Возвращает текст беды."""
+    lim = {}
+    for tag, x in window(s).items():
+        lim[tag] = num(x) if NUM.match(x) else got.get(f"zz_{tag}_{name}")
+        if lim[tag] is None:
+            return f"не вычислена граница окна {tag.upper()}={x}"
+    if not lim or not axis:
+        return ""
+    lo, hi = axis[:2]
+    eps = 1e-6 * max(abs(lo), abs(hi), hi - lo)
+    if any(v < lo - eps or v > hi + eps for v in lim.values()):
+        return f"окно {' '.join(f'{k.upper()}={fmt(v)}' for k, v in lim.items())} выходит за расчёт {fmt(lo)} … {fmt(hi)}"
+    if "from" in lim and "to" in lim and lim["from"] >= lim["to"]:
+        return "окно пустое: FROM не меньше TO"
+    return ""
+
+
+def simulate(deck, dll, cases, deadline, vec_first=False):
     """Каждый случай (переопределения, температура, refine) — все анализы файла. Возвращает список итогов."""
     tasks = []
     for i, c in enumerate(cases):
         for a in deck.analyses:
             tasks.append({"lines": deck.render(a, c.get("override"), c.get("temp"), c.get("refine", False)),
                           "lets": [(n, e) for _, k, n, e in deck.lets if k == a[1]], "vec": vec_first and i == 0})
-    start, res, note = execute(deck, dll, tasks, timeout)
+    res, note = execute(deck, dll, tasks, deadline)
     out, k = [], len(deck.analyses)
     for i, c in enumerate(cases):
-        r = {"case": c, "meas": {}, "bad": [], "vec": {}, "points": {}, "why": {}}
+        r = {"case": c, "meas": {}, "bad": [], "warn": [], "vec": {}, "why": {}, "log": []}
         for a, x in zip(deck.analyses, res[i * k:(i + 1) * k]):
+            kind = a[1]
             if x is None:
-                r["bad"].append(f".{a[1]}: {note or 'нет ответа от ngspice'}")
+                r["bad"].append(f".{kind}: {note or 'нет ответа от ngspice'}")
                 continue
-            r["bad"] += [f".{a[1]}: {s}" for s in complaints(x["log"])]
+            r["log"] += x["log"]
+            bad, warn = complaints(x["log"])
+            r["bad"] += [f".{kind}: {s}" for s in bad]
+            r["warn"] += [f".{kind}: {s}" for s in warn]
             if not x["points"]:
-                r["bad"].append(f".{a[1]}: анализ не дал ни одной точки")
-            r["points"][a[1]] = x["points"]
-            stop = deck.tran_stop(a[2]) if a[1] == "tran" else None
-            if stop is not None and x["points"] and (x["last"] is None or x["last"] < stop * (1 - 1e-6)):
-                r["bad"].append(f".tran: расчёт дошёл только до {fmt(x['last'])}с из {fmt(stop)}с")
-            want = {m[2] for m in deck.meas if m[1] == a[1]} | {m[2] for m in deck.lets if m[1] == a[1]}
-            r["meas"].update({n: v for n, v in x["meas"].items() if n in want})
-            r["why"].update({n: why_missing(x["log"], n) for n in want if n not in r["meas"]})
+                r["bad"].append(f".{kind}: анализ не дал ни одной точки")
+            # Температура: .temp в подключённом файле сильнее нашей опции, и подпись T= врала бы
+            if c.get("temp") is not None:
+                for s in x["log"]:
+                    m = re.match(r"Doing analysis at TEMP = ([-\d.]+)", s)
+                    if m and abs(float(m.group(1)) - c["temp"]) > 0.01:
+                        r["bad"].append(f".{kind}: посчитано при {m.group(1)} °C вместо {c['temp']:g}: мешает .temp в модели")
+            stop = tran_stop(a[2]) if kind == "tran" else None
+            if stop is not None and x["points"] and (x["axis"] is None or x["axis"][2] < stop * (1 - 1e-6)):
+                r["bad"].append(f".tran: расчёт дошёл только до {fmt(x['axis'] and x['axis'][2])}с из {fmt(stop)}с")
+            want = {m[2]: m[3] for m in deck.meas + deck.lets if m[1] == kind}
+            for n, s in want.items():
+                v = x["meas"].get(n)
+                trouble = check_window(n, s, x["meas"], x["axis"]) if s.lower().startswith(".meas") else ""
+                if v is None or trouble:
+                    r["why"][n] = trouble or why_missing(x["log"], n)
+                    continue
+                r["meas"][n] = v
+                if v < 0 and re.search(r"\btrig\b", s, re.I):
+                    r["warn"].append(f"{n}: время TRIG→TARG отрицательное — событие TARG случилось раньше, проверьте смысл")
             if x["vec"]:
-                r["vec"][a[1]] = x["vec"]
+                r["vec"][kind] = x["vec"]
         out.append(r)
-    return start, out
+    return out
 
 
 def judge(deck, name, value):
     """PASS / FAIL / НЕ ПРОВЕРЕНО для одного числа; без check — «измерено»."""
     if value is None or not math.isfinite(value):
-        return "НЕ ПРОВЕРЕНО"
+        return NOT
     if name not in deck.checks:
         return "измерено"
     lo, hi, _ = deck.checks[name]
@@ -623,36 +950,71 @@ def label(c):
 
 
 def build_cases(deck, corners, mc, seed):
-    """Список прогонов: номинал первым, затем углы и случайные наборы, каждый — на всех температурах."""
-    temps = deck.temps or [None]
-    sets = [None]
-    names = list(deck.vars)
-    if corners and names:
-        lim = {n: deck.limits(n) for n in names}
-        if len(names) <= 7:
-            sets += [dict(zip(names, c)) for c in itertools.product(*[lim[n] for n in names])]
-        else:
-            # Много параметров: по одному к каждому краю; худшее сочетание достраивает worst_sets()
-            sets += [{n: lim[n][k]} for n in names for k in (0, 1)]
+    """Список прогонов: номинал первым, затем углы (или по одному параметру к краям) и случайные наборы — на всех
+    температурах. Одиночные сдвиги нужны и для --mc: по ним видно, действует ли параметр вообще."""
+    sets, names = [None], list(deck.vars)
+    lim = {n: deck.limits(n) for n in names}
+    if corners and len(names) <= FULL:
+        sets += [dict(zip(names, c)) for c in itertools.product(*[lim[n] for n in names])]
+    elif corners or mc:
+        sets += [{n: lim[n][k]} for n in names for k in (0, 1)]
     rnd = random.Random(seed)
-    for _ in range(mc):
-        sets.append({n: rnd.uniform(*deck.limits(n)) for n in names})
-    return [{"override": s, "temp": t} for s in sets for t in temps]
+    sets += [{n: rnd.uniform(*lim[n]) for n in names} for _ in range(mc)]
+    return [{"override": s, "temp": t} for s in sets for t in (deck.temps or [None])]
+
+
+def idle(deck, res):
+    """Параметры, которые не изменили ни одного измерения: их переопределение, скорее всего, не подействовало."""
+    at = {}
+    for r in res:
+        o = r["case"]["override"] or {}
+        at[(frozenset(o.items()), r["case"]["temp"])] = r["meas"]
+    out = []
+    for n in deck.vars:
+        lo, hi = deck.limits(n)
+        moved = known = False
+        for (key, t), m in at.items():
+            o = dict(key)
+            if o.get(n) != lo:
+                continue
+            o[n] = hi
+            m2 = at.get((frozenset(o.items()), t))
+            if m2 is not None and m and m2:
+                known = True
+                moved |= any(m.get(k) != m2.get(k) for k in set(m) | set(m2))
+        if known and not moved:
+            out.append(n)
+    return out
 
 
 def worst_sets(deck, res):
-    """Для >7 параметров: по знаку влияния каждого собирает сочетание, худшее для каждого измерения вверх и вниз."""
-    names, out = list(deck.vars), []
-    one = {(next(iter(r["case"]["override"])), next(iter(r["case"]["override"].values()))): r for r in res
-           if r["case"]["override"] and len(r["case"]["override"]) == 1}
-    for m in deck.checks:
-        up = {}
-        for n in names:
-            lo, hi = deck.limits(n)
-            a, b = (one.get((n, x), {}).get("meas", {}).get(m) for x in (lo, hi))
-            up[n] = (lo, hi) if a is None or b is None or b >= a else (hi, lo)
-        out += [{n: up[n][1] for n in names}, {n: up[n][0] for n in names}]
-    return [s for i, s in enumerate(out) if s not in out[:i]]
+    """Много параметров: худшее сочетание для каждого check вверх и вниз, отдельно на каждой температуре.
+
+    Знак влияния берётся из сдвигов по одному параметру. Если оба края сдвигают измерение в одну сторону, знака нет:
+    такие параметры перебираются полностью. Возвращает (случаи, пояснение беды или '').
+    """
+    names, out, trouble = list(deck.vars), [], ""
+    at = {(next(iter(o.items())), r["case"]["temp"]): r["meas"] for r in res
+          for o in [r["case"]["override"]] if o and len(o) == 1}
+    for t in deck.temps or [None]:
+        base = next(r["meas"] for r in res if not r["case"]["override"] and r["case"]["temp"] == t)
+        for m in deck.checks:
+            d = {}
+            for n in names:
+                v = [at.get(((n, x), t), {}).get(m) for x in deck.limits(n)]
+                d[n] = (0, 0) if None in v or base.get(m) is None else (v[0] - base[m], v[1] - base[m])
+            span = sum(max(abs(a), abs(b)) for a, b in d.values())
+            bent = [n for n in names if d[n][0] * d[n][1] > 0 and max(map(abs, d[n])) > 0.05 * span]
+            if len(bent) > BENT:
+                trouble = f"{m}: немонотонное влияние у {len(bent)} параметров ({', '.join(bent)}) — худший случай не найден"
+                continue
+            for up in (True, False):
+                s = {n: deck.limits(n)[(d[n][1] >= d[n][0]) == up] for n in names}
+                for c in itertools.product(*[deck.limits(n) for n in bent]):
+                    x = {"override": dict(s, **dict(zip(bent, c))), "temp": t}
+                    if x not in out:
+                        out.append(x)
+    return out, trouble
 
 
 # ------------------------------------------------------------------------------------------ графики
@@ -666,22 +1028,30 @@ def write_csv(path, vec):
         keys = sorted(v, key=lambda n: (n not in ("time", "frequency"), n))
         n = max(len(v[k]) for k in keys)
         with open(p, "w", encoding="utf-8") as f:
-            f.write(",".join(keys) + "\n")
+            f.write(",".join(f'"{k}"' if "," in k else k for k in keys) + "\n")
             for i in range(n):
                 f.write(",".join(repr(v[k][i]) if i < len(v[k]) else "" for k in keys) + "\n")
         done.append(p)
     return done
 
 
-def write_plot(path, deck, vec, want):
-    """График SVG (по полосе на вектор) и рядом PNG, если есть PySide6. want — имена вида v(out), i(v1)."""
+def ticks(lo, hi, n=5):
+    """Круглые деления шкалы внутри [lo, hi]."""
+    raw = (hi - lo) / n
+    p = 10 ** math.floor(math.log10(raw))
+    step = next(k * p for k in (1, 2, 5, 10) if k * p >= raw * 0.999)
+    a = math.ceil(lo / step - 1e-9)
+    return [(a + i) * step for i in range(int((hi / step - a) + 1e-9) + 1)]
+
+
+def write_plot(path, vec, want, rng):
+    """График SVG (полоса на вектор) и рядом PNG, если есть PySide6. В .ac — дБ. Возвращает (пути, пояснение)."""
     def key(n):
-        n = n.lower()
-        m = re.match(r"^v\((.+)\)$", n)
+        m = re.match(r'^(?:v|vdb|vm)\("?(.+?)"?\)$', n.lower())
         if m:
             return m.group(1)
-        m = re.match(r"^i\((.+)\)$", n)
-        return m.group(1) + "#branch" if m else n
+        m = re.match(r"^i\((.+)\)$", n.lower())
+        return m.group(1) + "#branch" if m else n.lower()
     kind = next((k for k in ("tran", "ac", "dc") if k in vec), None)
     if not kind:
         raise DeckError("--plot: нужен анализ .tran, .ac или .dc")
@@ -689,102 +1059,124 @@ def write_plot(path, deck, vec, want):
     xs_name = {"tran": "time", "ac": "frequency"}.get(kind) or next((k for k in v if k.endswith("-sweep")), None)
     if xs_name not in v:
         raise DeckError("--plot: не найдена ось X")
-    xs = v[xs_name]
-    if kind == "ac":
-        xs = [math.log10(x) for x in xs]
-    names = want or [n for n in v if n != xs_name and "#" not in n][:6]
+    log = kind == "ac"
+    keep = [i for i, x in enumerate(v[xs_name]) if (not log or x > 0) and (not rng or rng[0] <= x <= rng[1])]
+    if len(keep) < 2:
+        raise DeckError("--plot: в выбранном промежутке меньше двух точек")
+    xs = [math.log10(v[xs_name][i]) if log else v[xs_name][i] for i in keep]
+    names = want or [n for n in v if n != xs_name and not re.search(r"[#.$]", n)][:6]
     for n in names:
+        if n.lower().startswith("vp("):
+            raise DeckError("--plot: фаза на графике не поддерживается, измеряйте её .meas ac … vp(..)")
         if key(n) not in v:
-            raise DeckError(f"--plot: нет вектора {n}; есть: {', '.join(sorted(v))}")
+            have = ", ".join(sorted(x for x in v if not re.search(r"[#.$]", x)))
+            raise DeckError(f"--plot: нет вектора {n}; узлы: {have}; токи — i(V1), i(L1)")
     w, h, ml, mr, gap = 1000, 190, 90, 20, 34
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{(h + gap) * len(names) + 30}" '
-           'font-family="Segoe UI, Arial" font-size="13">' f'<rect width="{w}" height="{(h + gap) * len(names) + 30}" fill="white"/>']
-    x0, x1 = xs[0], xs[-1]
+    full = (h + gap) * len(names) + 30
+    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{full}" font-family="Segoe UI, Arial" '
+           f'font-size="13"><rect width="{w}" height="{full}" fill="white"/>']
+    x0, x1 = min(xs), max(xs)
+    span = (x1 - x0) or 1
+    xt = [x for x in range(math.ceil(x0 - 1e-9), math.floor(x1 + 1e-9) + 1)] if log and span >= 2 else ticks(x0, x0 + span)
     for i, n in enumerate(names):
-        ys = v[key(n)]
-        if kind == "ac":
+        ys = [v[key(n)][k] for k in keep]
+        if log:
             ys = [20 * math.log10(max(y, 1e-15)) for y in ys]
         top = 24 + i * (h + gap)
         lo, hi = min(ys), max(ys)
         pad = (hi - lo) * 0.06 or abs(hi) * 0.1 or 1
         lo, hi = lo - pad, hi + pad
-        # Прореживание: на каждый столбец пикселей — минимум и максимум, чтобы выбросы не пропали
+        # Прореживание: на каждый столбец пикселей — первая, наименьшая, наибольшая и последняя точка, чтобы выбросы не пропали
         cols = {}
         for x, y in zip(xs, ys):
-            c = int((x - x0) / ((x1 - x0) or 1) * (w - ml - mr))
-            a = cols.setdefault(c, [y, y, y, y])
+            a = cols.setdefault(int((x - x0) / span * (w - ml - mr)), [y, y, y, y])
             a[1], a[2], a[3] = min(a[1], y), max(a[2], y), y
-        pts = []
-        for c in sorted(cols):
-            for y in dict.fromkeys(cols[c]):
-                pts.append(f"{ml + c},{top + h - (y - lo) / (hi - lo) * h:.1f}")
-        for k in range(5):
-            y = top + h * k / 4
-            svg.append(f'<path d="M{ml} {y}H{w - mr}" stroke="#ddd"/><text x="{ml - 6}" y="{y + 4}" '
-                       f'text-anchor="end">{fmt(hi - (hi - lo) * k / 4)}</text>')
-            x = ml + (w - ml - mr) * k / 4
-            xv = x0 + (x1 - x0) * k / 4
-            svg.append(f'<path d="M{x} {top}V{top + h}" stroke="#eee"/><text x="{x}" y="{top + h + 15}" '
-                       f'text-anchor="middle">{fmt(10 ** xv if kind == "ac" else xv)}</text>')
-        unit = ", дБ" if kind == "ac" else ""
-        svg.append(f'<text x="{ml}" y="{top - 6}" font-weight="bold">{n}{unit}</text>'
+        pts = [f"{ml + c},{top + h - (y - lo) / (hi - lo) * h:.1f}" for c in sorted(cols) for y in dict.fromkeys(cols[c])]
+        for yv in ticks(lo, hi, 4):
+            y = top + h - (yv - lo) / (hi - lo) * h
+            svg.append(f'<path d="M{ml} {y:.1f}H{w - mr}" stroke="#ddd"/><text x="{ml - 6}" y="{y + 4:.1f}" '
+                       f'text-anchor="end">{fmt(yv)}</text>')
+        for xv in xt:
+            x = ml + (w - ml - mr) * (xv - x0) / span
+            svg.append(f'<path d="M{x:.1f} {top}V{top + h}" stroke="#eee"/><text x="{x:.1f}" y="{top + h + 15}" '
+                       f'text-anchor="middle">{fmt(10.0 ** xv if log else xv)}</text>')
+        name = n.replace("&", "&amp;").replace("<", "&lt;") + (", дБ" if log else "")
+        svg.append(f'<rect x="{ml}" y="{top}" width="{w - ml - mr}" height="{h}" fill="none" stroke="#999"/>'
+                   f'<text x="{ml}" y="{top - 6}" font-weight="bold">{name}</text>'
                    f'<polyline points="{" ".join(pts)}" fill="none" stroke="#0a58ca" stroke-width="1.5"/>')
-    svg.append(f'<text x="{w - mr}" y="{(h + gap) * len(names) + 22}" text-anchor="end">'
-               f'{ {"tran": "время, с", "ac": "частота, Гц"}.get(kind, xs_name) }</text></svg>')
+    axis = {"tran": "время, с", "ac": "частота, Гц"}.get(kind, xs_name)
+    svg.append(f'<text x="{w - mr}" y="{full - 8}" text-anchor="end">{axis}</text></svg>')
     with open(path, "w", encoding="utf-8") as f:
         f.write("".join(svg))
-    done = [path]
     try:
         from PySide6.QtCore import QByteArray
         from PySide6.QtGui import QGuiApplication, QImage, QPainter
         from PySide6.QtSvg import QSvgRenderer
-        QGuiApplication.instance() or QGuiApplication([])
-        r = QSvgRenderer(QByteArray("".join(svg).encode("utf-8")))
-        img = QImage(r.defaultSize(), QImage.Format.Format_RGB32)
-        p = QPainter(img)
-        r.render(p)
-        p.end()
-        png = os.path.splitext(path)[0] + ".png"
-        if img.save(png):
-            done.append(png)
     except ImportError:
-        pass
-    return done
+        return [path], "PNG не сделан: в этом Python нет PySide6, запустите тем, где он есть"
+    app = QGuiApplication.instance() or QGuiApplication([])
+    r = QSvgRenderer(QByteArray("".join(svg).encode("utf-8")))
+    img = QImage(r.defaultSize(), QImage.Format.Format_RGB32)
+    p = QPainter(img)
+    r.render(p)
+    p.end()
+    png = os.path.splitext(path)[0] + ".png"
+    ok = img.save(png)
+    del app
+    return [path] + [png] * ok, "" if ok else f"PNG не записан: {png}"
 
 
 # ------------------------------------------------------------------------------------------ запуск
 
+def write_json(path, data):
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+
+
 def report(deck, args):
+    """Все прогоны и печать. Возвращает вердикт."""
     dll = find_dll()
     if not dll:
         raise DeckError("не найдена ngspice.dll: установите KiCad или задайте NGSPICE_DLL")
     if (args.corners or args.mc) and not deck.vars:
         raise DeckError("--corners и --mc: нечего менять, в файле нет «*! tol» и «*! range»")
+    if args.plot_range and args.plot is None:
+        raise DeckError("--plot-range без --plot")
+    deadline = time.monotonic() + args.timeout
     cases = build_cases(deck, args.corners, args.mc, args.seed)
     print(f"{deck.title.lstrip('* ')}\nngspice: {dll}   прогонов: {len(cases)}"
-          + (f"   совместимость: {deck.compat}" if deck.compat else ""))
-    start, res = simulate(deck, dll, cases, args.timeout, bool(args.csv or args.plot is not None))
-    if args.corners and len(deck.vars) > 7:
-        more = [{"override": s, "temp": t} for s in worst_sets(deck, res) for t in (deck.temps or [None])]
-        print(f"параметров {len(deck.vars)} > 7: углы по чувствительности, ещё {len(more)} прогонов "
-              "(верно, если влияние каждого параметра монотонно)")
-        res += simulate(deck, dll, more, args.timeout)[1]
+          + (f"   совместимость: {deck.compat}" if deck.compat else "")
+          + (f"   номинал при {deck.temps[0]:g} °C" if deck.temps else ""))
+    res = simulate(deck, dll, cases, deadline, bool(args.csv or args.plot is not None))
+    nom, doubt = res[0], []
+    if args.corners and len(deck.vars) > FULL:
+        more, trouble = worst_sets(deck, res)
+        print(f"параметров {len(deck.vars)} > {FULL}: худшее сочетание — по знаку влияния каждого, ещё {len(more)} прогонов")
+        res += simulate(deck, dll, more, deadline)
+        if trouble:
+            doubt.append(trouble)
+    if args.corners or args.mc:
+        for n in idle(deck, res):
+            doubt.append(f"разброс {n} не изменил ни одного измерения: его перекрывает другое определение (в модели, "
+                         ".include, .if, вызове подсхемы), или он здесь не участвует — тогда уберите его tol/range")
 
-    for w in deck.warn:
+    warn = list(dict.fromkeys(deck.warn + [s for r in res for s in r["warn"]]))
+    for w in warn[:20]:
         print(f"  ВНИМАНИЕ {w}")
-    nom = res[:len(deck.temps or [None])]
+    if len(warn) > 20:
+        print(f"  … и ещё {len(warn) - 20} предупреждений")
     names = [m[2] for m in deck.meas] + [x[2] for x in deck.lets]
     rows, worst = [], "PASS"
-    rank = {"измерено": 0, "PASS": 0, "FAIL": 1, "НЕ ПРОВЕРЕНО": 2}
+    rank = {"измерено": 0, "PASS": 0, "FAIL": 1, NOT: 2}
     for n in names:
         vals = [(r["meas"].get(n), r["case"]) for r in res]
         ver = max((judge(deck, n, v) for v, _ in vals), key=rank.get)
         good = [(v, c) for v, c in vals if v is not None and math.isfinite(v)]
         lo, hi, why = deck.checks.get(n, (None, None, ""))
-        miss = len(vals) - len(good)
-        rows.append({"name": n, "nominal": nom[0]["meas"].get(n), "min": min(good, key=lambda x: x[0]) if good else None,
+        rows.append({"name": n, "nominal": nom["meas"].get(n), "min": min(good, key=lambda x: x[0]) if good else None,
                      "max": max(good, key=lambda x: x[0]) if good else None, "lo": lo, "hi": hi, "why": why,
-                     "verdict": ver, "missing": miss})
+                     "verdict": ver, "missing": len(vals) - len(good)})
         if rank[ver] > rank[worst]:
             worst = ver
     wn = max([len(r["name"]) for r in rows] + [9])
@@ -798,91 +1190,109 @@ def report(deck, args):
               f"{fmt(r['max'] and r['max'][0]):>9}  {lim:>19}  {r['verdict']}{extra}")
         why = next((x["why"][r["name"]] for x in res if x["why"].get(r["name"])), "")
         if why:
-            print(f"{'':{wn}}  ngspice: {why}")
+            print(f"{'':{wn}}  {why}")
         if len(res) > 1 and r["min"] and r["verdict"] != "измерено":
             print(f"{'':{wn}}  мин при: {label(r['min'][1])};  макс при: {label(r['max'][1])}")
     if not deck.checks:
-        worst = "НЕ ПРОВЕРЕНО"
-        print("\nВ файле нет ни одного «*! check»: числа получены, но ничего не проверено.")
+        doubt.append("в файле нет ни одного «*! check»: числа получены, но ничего не проверено")
 
     bad = {}
     for r in res:
         for s in r["bad"]:
             bad.setdefault(s, []).append(label(r["case"]))
     if bad:
-        worst = "НЕ ПРОВЕРЕНО"
+        worst = NOT
         print("\nngspice жалуется — результату верить нельзя, пока причина не устранена:")
         for s, where in list(bad.items())[:15]:
             print(f"  {s}" + (f"   [{len(where)} из {len(res)} прогонов, первый: {where[0]}]" if len(res) > 1 else ""))
-        if not deck.compat and re.search(r"yyparse|no such function|syntax error", " ".join(bad), re.I):
+        if not deck.compat and re.search(r"yyparse|no such function '?(if|limit|table|stp|pwr)|syntax error", " ".join(bad), re.I):
             print("  Похоже на модель PSpice или LTspice: добавьте в файл «*! compat psa» или «*! compat ltpsa»")
         if len(bad) > 15:
             print(f"  … и ещё {len(bad) - 15}")
 
-    if args.refine:
-        _, fine = simulate(deck, dll, [dict(nom[0]["case"], refine=True)], args.timeout)
-        print("\nСходимость (шаг вчетверо мельче, reltol 1e-4):")
+    if args.refine and nom["bad"]:
+        print("\nСходимость не проверялась: номинал посчитан с ошибками.")
+    elif args.refine:
+        fine = simulate(deck, dll, [dict(nom["case"], refine=True)], deadline)[0]
+        how = {"tran": "наибольший шаг .tran вчетверо мельче", "ac": "точек .ac в 16 раз больше", "dc": "шаг .dc вчетверо мельче"}
+        parts = [how[k] for _, k, _ in deck.analyses if k in how] + [f"reltol {deck.reltol():g}"]
+        print(f"\nСходимость ({', '.join(parts)}):")
+        kinds = {m[2]: m[1] for m in deck.meas + deck.lets}
         for n in names:
-            a, b = nom[0]["meas"].get(n), fine[0]["meas"].get(n)
+            a, b = nom["meas"].get(n), fine["meas"].get(n)
             if a is None or b is None:
-                print(f"  {n}: НЕ ПРОВЕРЕНО")
-                worst = "НЕ ПРОВЕРЕНО"
+                print(f"  {n}: {NOT}")
+                worst = NOT
                 continue
             d = abs(a - b) / max(abs(a), abs(b), 1e-30) * 100
-            ok = d <= args.refine_limit and judge(deck, n, a) == judge(deck, n, b)
-            print(f"  {n}: {fmt(a)} -> {fmt(b)}, разница {d:.2g} %" + ("" if ok else "  НЕ СОШЛОСЬ: уменьшите шаг .tran"))
+            ok = (d <= args.refine_limit or max(abs(a), abs(b)) < 1e-12) and judge(deck, n, a) == judge(deck, n, b)
+            print(f"  {n}: {fmt(a)} -> {fmt(b)}, разница {d:.2g} %"
+                  + ("" if ok else f"  НЕ СОШЛОСЬ: мельче шаг .{kinds[n]} в самом файле"))
             if not ok:
-                worst = "НЕ ПРОВЕРЕНО"
-        for s in fine[0]["bad"]:
-            worst = "НЕ ПРОВЕРЕНО"
+                worst = NOT
+        for s in fine["bad"]:
+            worst = NOT
             print(f"  {s}")
 
+    if doubt:
+        worst = NOT
+        print()
+        for s in doubt:
+            print(f"{NOT}: {s}")
     if args.csv or args.plot is not None:
-        vec = res[0]["vec"]
-        if not vec:
+        if not nom["vec"]:
+            worst = NOT
             print("\nГрафики не записаны: векторов нет.")
         else:
-            files = write_csv(args.csv, vec) if args.csv else []
+            files, note = write_csv(args.csv, nom["vec"]) if args.csv else [], ""
             if args.plot is not None:
-                files += write_plot(args.plot[0], deck, vec, args.plot[1:])
-            print("\nзаписано: " + ", ".join(files))
+                f, note = write_plot(args.plot[0], nom["vec"], args.plot[1:], args.plot_range)
+                files += f
+            print("\nзаписано: " + ", ".join(files) + (f"\n{note}" if note else ""))
     if args.verbose:
-        _, one = simulate(deck, dll, [cases[0]], args.timeout)
-        st, raw, _ = execute(deck, dll, [{"lines": deck.render(a), "lets": [], "vec": False} for a in deck.analyses],
-                             args.timeout)
         print("\nвывод ngspice (номинал):")
-        for x in raw:
-            for s in (x or {}).get("log", []):
-                print("  | " + s)
+        for s in nom["log"]:
+            print("  | " + s)
     print(f"\nИТОГ: {worst}")
-    if args.json:
-        with open(args.json, "w", encoding="utf-8") as f:
-            json.dump({"verdict": worst, "rows": rows, "complaints": bad, "runs": len(res)}, f, ensure_ascii=False, indent=1)
-    return {"PASS": 0, "FAIL": 1}.get(worst, 2)
+    write_json(args.json, {"verdict": worst, "rows": rows, "complaints": bad, "doubts": doubt, "warnings": warn,
+                           "runs": len(res)})
+    return worst
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--worker":
         worker(sys.argv[2])
     sys.stdout.reconfigure(encoding="utf-8")
+
+    def count(x):
+        if int(x) < 1:
+            raise argparse.ArgumentTypeError("нужно целое больше нуля")
+        return int(x)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", help="файл схемы .cir")
     ap.add_argument("--corners", action="store_true", help="все сочетания крайних значений tol/range")
-    ap.add_argument("--mc", type=int, default=0, metavar="N", help="N случайных наборов (равномерно в пределах tol/range)")
+    ap.add_argument("--mc", type=count, default=0, metavar="N", help="N случайных наборов (равномерно в пределах tol/range)")
     ap.add_argument("--seed", type=int, default=1, help="начальное число для --mc")
-    ap.add_argument("--refine", action="store_true", help="повторить номинал с мелким шагом и сравнить")
+    ap.add_argument("--refine", action="store_true", help="повторить номинал на мелкой сетке и сравнить")
     ap.add_argument("--refine-limit", type=float, default=1.0, metavar="%", help="допустимая разница, %% (1)")
-    ap.add_argument("--csv", help="записать векторы номинального прогона")
-    ap.add_argument("--plot", nargs="+", metavar="ФАЙЛ.svg", help="график: файл и, если нужно, имена v(out) i(v1)")
+    ap.add_argument("--csv", help="записать векторы номинального прогона (.ac — модуль)")
+    ap.add_argument("--plot", nargs="+", metavar="ФАЙЛ.svg", help="график: файл и, если нужно, v(out) i(V1); .ac рисуется в дБ")
+    ap.add_argument("--plot-range", nargs=2, type=num, metavar=("ОТ", "ДО"), help="участок оси X графика (например 4.9m 5.1m)")
     ap.add_argument("--json", help="итог в JSON")
-    ap.add_argument("--timeout", type=float, default=300, help="предел времени на все прогоны, с")
-    ap.add_argument("-v", "--verbose", action="store_true", help="показать вывод ngspice")
+    ap.add_argument("--timeout", type=float, default=300, help="предел времени на все прогоны вместе, с")
+    ap.add_argument("-v", "--verbose", action="store_true", help="показать вывод ngspice для номинала")
     args = ap.parse_args()
+    # Сначала «не проверено»: если скрипт прервут, в файле не останется зелёный итог прошлого запуска
+    write_json(args.json, {"verdict": NOT, "error": "расчёт не закончен"})
     try:
-        return report(Deck(args.deck), args)
+        return {"PASS": 0, "FAIL": 1}.get(report(Deck(args.deck), args), 2)
     except (DeckError, OSError) as e:
-        print(f"ОШИБКА: {e}\n\nИТОГ: НЕ ПРОВЕРЕНО")
-        return 2
+        text = str(e)
+    except Exception as e:        # ошибка самого скрипта не должна выйти с кодом 1, он занят под FAIL
+        text = f"сбой скрипта, {type(e).__name__}: {e}"
+    write_json(args.json, {"verdict": NOT, "error": text})
+    print(f"ОШИБКА: {text}\n\nИТОГ: {NOT}")
+    return 2
 
 
 if __name__ == "__main__":
