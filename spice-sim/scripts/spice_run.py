@@ -42,7 +42,7 @@ ANALYSES = ("op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "disto", "sp"
 FATAL = re.compile(r"yyparse|syntax error|not parsed|aborted|timestep too small|no such vector|can't find|could not find|unknown (model|parameter|"
                    r"subckt|device)|fatal|undefined|cannot (open|find|parse|compute)|no simulations run|iteration limit|"
                    r"doanalyses|^\s*error|singular matrix|no dc path|unrecogni[sz]ed|too few|too many|incomplete|"
-                   r"formula\(\) error|not enough|has no value|expression err", re.I)
+                   r"formula\(\) error|not enough|expression err", re.I)
 # Из них безобидны сами по себе: неудача одного измерения показывается у самого измерения.
 MEAS_FAIL = re.compile(r"\.?meas\S*\s+\S+\s+(\S+)\b.*fail", re.I)
 

@@ -46,7 +46,7 @@ const project = atom({ plugin: 'skills-panel', key: 'project' } as const, '')
 const GROUPS: { title: string; names: string[] }[] = [
   {
     title: 'Электроника и прошивки',
-    names: ['datasheet-extract', 'schematic-review', 'firmware-review', 'board-bringup', 'stm32-boards', 'fixed-point'],
+    names: ['datasheet-extract', 'schematic-review', 'spice-sim', 'firmware-review', 'board-bringup', 'stm32-boards', 'fixed-point'],
   },
   {
     title: 'ПЛИС',
