@@ -515,6 +515,61 @@ class Found2(unittest.TestCase):
                   ".meas dc m MIN i(VCE)\n*! check m -4m 0\n", 0, "--plot", "@/a.svg", "i(VCE)")
 
 
+class Found3(unittest.TestCase):
+    """Находки заключительного круга."""
+    code = Found.code
+
+    def test_net_names_like_numbers(self):
+        for a in ("12В", "12V"):
+            with self.subTest(a):
+                self.code(f"t\nV1 {a} 0 12\nR1 {a} 12 1k\nR2 12 0 1k\n.tran 10u 1m\n.meas tran u FIND v(12) AT=0.5m\n"
+                          f".meas tran w FIND v({a}) AT=0.5m\n*! let tran z v({a})\n*! let tran d v({a},12)\n*! let tran q v(12)\n"
+                          "*! check u 5.9 6.1\n*! check w 11.9 12.1\n*! check z 11.9 12.1\n*! check d 5.9 6.1\n*! check q 5.9 6.1\n", 0)
+        for a in ("+24В", "+3В3", "5В", "3V3"):
+            with self.subTest(a):
+                self.code(f"t\nV1 {a} 0 3\nR1 {a} 0 1k\n.tran 10u 1m\n.meas tran u FIND v({a}) AT=0.5m\n*! let tran z v({a})\n"
+                          "*! check u 2.9 3.1\n*! check z 2.9 3.1\n", 0, "--plot", "@/a.svg", f"v({a})")
+
+    def test_russian_everywhere(self):
+        r = "*! let op u %s\n*! check u %s\n"
+        self.code("t\n.param Uп=10 Rн=1k\nV1 вх 0 {Uп}\nR1 вх вых {Rн*2}\nR2 вых 0 {Rн+1k}\n.op\n" + r % ("v(вых)", "4.9 5.1"), 0)
+        self.code("t\n.param Кус=3\nV1 вх+ 0 2\nR1 вх+ 0 1k\nB1 вых 0 V={Кус}*v(вх+)+Кус*1\nR2 вых 0 1k\n.op\n" + r % ("v(вых)", "8.9 9.1"), 0)
+        self.code("t\n.subckt дел a\nR1 a средн 1k\nVизм средн b 0\nR2 b 0 1k\n.ends\nV1 in 0 10\nX1 in дел\n.op\n"
+                  "*! let op i i(v.x1.vизм)\n*! check i 4.9m 5.1m\n" + r % ("v(X1.средн)*2-v(in)", "-0.01 0.01"), 0)
+        self.code("t\nV1 a 0 5\nRнагр a 0 1k\n.save all @Rнагр[i]\n.tran 1u 1m\n.meas tran i MAX @Rнагр[i]\n*! check i 4.9m 5.1m\n", 0)
+        self.code("t\nVпит Uвых 0 2\nRнагр Uвых 0 1k\n.tran 1u 1m\n.meas tran u MAX v(Uвых)\n*! check u 1 3\n", 0,
+                  "--plot", "@/a.svg", "v(Uвых)", "i(Vпит)")
+
+    def test_sweep_equal_ends(self):
+        self.code("t\n.param ph=90 tl=10\nV1 a 0 SIN(0 325 50 0 0 {ph})\nR1 a b {tl}\nL1 b 0 50m\n.tran 20u 100m 0 20u\n"
+                  ".meas tran i MAX i(L1)\n*! check i 0 60\n*! sweep ph 0 360 9\n*! tol tl 5\n", 0, "--corners")
+
+    def test_formula_stop(self):
+        for f in ("{7/60}", "{3.5/3000}", "{5/67k}"):
+            with self.subTest(f):
+                self.code(f"t\nV1 a 0 SIN(0 1 1k)\nR1 a 0 1k\n.tran {{{f[1:-1]}/500}} {f}\n"
+                          f".meas tran m MAX v(a) FROM={{{f[1:-1]}/2}} TO={f}\n*! check m 0 1.1\n", 0)
+
+    def test_refine_corners(self):
+        """Резонанс на номинале попадает в точку сетки, в углах — между точками."""
+        t = ("t\n.param lf=10u cf=25.33u\nV1 in 0 AC 1\nR1 in a 0.03\nL1 a out {lf}\nC1 out 0 {cf}\n.ac dec %d 1k 200k\n"
+             ".meas ac pk MAX vm(out)\n*! check pk - 25\n*! tol lf 20\n*! tol cf 20\n")
+        self.code(t % 50, 2, "--corners", "--refine", has="НЕ СОШЛОСЬ")
+        _, d = self.code(t % 3000, 1, "--corners")
+        self.assertAlmostEqual(row(d, "pk")["max"][0], 25.66, delta=0.1)
+        self.code(RC.replace("0.99m", "0.8m").replace("1.01m", "1.2m") + "*! tol R 5\n*! tol C 10\n", 0, "--corners", "--refine",
+                  has="номинал и крайние")
+
+    def test_at_end(self):
+        for c in ("dec 20 10 100k", "dec 100 10 100k", "dec 10 10 100k", "dec 50 1 100k"):
+            with self.subTest(c):
+                self.code(f"t\nV1 in 0 AC 1\nR1 in out 1k\nC1 out 0 159.155n\n.ac {c}\n.meas ac a FIND vdb(out) AT=100k\n"
+                          "*! check a -40.1 -39.9\n", 0)
+        for c, e in (("0 10 0.1", 10), ("0 5 0.05", 5), ("0 3 0.01", 3), ("10 -10 -0.1", -10), ("0 3.3 0.1", 3.3)):
+            with self.subTest(c):
+                self.code(f"t\nV1 a 0 0\nR1 a 0 1k\n.dc V1 {c}\n.meas dc a FIND v(a) AT={e}\n*! check a {e - 0.001} {e + 0.001}\n", 0)
+
+
 class Broken(unittest.TestCase):
     """Сломано нарочно: зелёного итога быть не должно."""
 

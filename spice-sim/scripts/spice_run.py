@@ -153,6 +153,10 @@ LOOKALIKE = set("АВЕКМНОРСТУХаеорсухі")       # кирилл
 UNIT = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:meg|[tgkmunpµμ])?)(Ω|Ω|Ом|Ф|Гн|В|А|Вт|Гц|F|H|V|A|Hz)?$", re.I)
 
 
+# Сколько слов после имени элемента — узлы (имена); дальше идут номинал, модель, параметры
+NODES = dict.fromkeys("RCLVIDBFHWK", 2) | dict.fromkeys("QJ", 3) | dict.fromkeys("EGSTM", 4)
+
+
 def latin_values(where, s):
     """Числа с русскими единицами («4.7kОм», «10µF») переводит в запись SPICE; число с русским множителем — ошибка.
 
@@ -161,13 +165,18 @@ def latin_values(where, s):
     if s.isascii():
         return s
     w = s.split()
+    head = w[0][0].upper()
+    last = NODES.get(head, 0) if head.isalpha() else 0
     for i, x in enumerate(w):
         if x.isascii():
             continue
-        m = UNIT.match(x) if re.match(r"^[+-]?\.?\d", x) else None
+        # Имя цепи может начинаться с цифры («+24В», «3В3»): в позициях узлов и внутри v(..), i(..) это не число
+        name = 0 < i <= last or (head == "X" or w[0].lower() == ".subckt") and "=" not in x
+        value = "" if name else re.sub(r"\b[vi][a-z]*\([^()]*\)", "", x, flags=re.I)
+        m = UNIT.match(value) if re.match(r"^[+-]?\.?\d", value) else None
         if m:
             w[i] = m.group(1).replace("µ", "u").replace("μ", "u")
-        elif re.match(r"^[+-]?\.?\d", x) or re.search(r"[={'(,][+-]?\.?\d[\d.]*[^\x00-\x7f]", x):
+        elif re.match(r"^[+-]?\.?\d", value) or re.search(r"[={'(,][+-]?\.?\d[\d.]*[^\x00-\x7f]", value):
             raise DeckError(f"{where}: не-латинская буква в числе «{x}»; SPICE множитель не поймёт (10к станет 10): {s}")
         elif i == 0 and not x[0].isascii():
             raise DeckError(f"{where}: не-латинская буква в начале имени элемента «{x}»: {s}")
@@ -184,23 +193,35 @@ def latin_values(where, s):
 class Alias:
     """Латинские имена вместо русских: ngspice заменяет каждый байт кириллицы на «_», и цепи «вход» и «база» у него
     сливаются в одну. Первая латинская буква имени сохраняется — по ней SPICE узнаёт тип элемента."""
-    TOKEN = re.compile(r"[^\s(),\"'{}=]*[^\x00-\x7f][^\s(),\"'{}=]*")
+    NAME = re.compile(r"[^\s(),\"'{}=.@\[\]:]*[^\x00-\x7f][^\s(),\"'{}=.@\[\]:]*")                 # имя цепи, элемента, модели
+    TERM = re.compile(r"[^\s(),\"'{}=.@\[\]:+\-*/^<>?&|!~]*[^\x00-\x7f][^\s(),\"'{}=.@\[\]:+\-*/^<>?&|!~]*")      # имя в формуле
+    PROBE = re.compile(r"(\b[vi][a-z]*\([^()]*\))", re.I)
 
     def __init__(self):
         self.to, self.back = {}, {}
 
+    def _one(self, m):
+        k = m.group().lower()
+        if k not in self.to:
+            a = (k[0] if "a" <= k[0] <= "z" else "n") + f"zu{len(self.to) + 1}x"
+            self.to[k], self.back[a] = a, m.group()
+        return self.to[k]
+
+    def formula(self, s):
+        """Выражение: имена разделяют и знаки действий, но внутри v(..) и i(..) имя цепи «вход+» — целое."""
+        return "".join((self.NAME if i % 2 else self.TERM).sub(self._one, x) for i, x in enumerate(self.PROBE.split(s)))
+
     def hide(self, s):
-        """Строка схемы или выражение -> только ASCII. Пути в .include не трогаются."""
+        """Строка схемы -> только ASCII. Пути в .include не трогаются."""
         if s.isascii() or re.match(r"^\s*\.(inc|lib)", s, re.I):
             return s
-
-        def one(m):
-            k = m.group().lower()
-            if k not in self.to:
-                a = (k[0] if "a" <= k[0] <= "z" else "n") + f"zu{len(self.to) + 1}x"
-                self.to[k], self.back[a] = a, m.group()
-            return self.to[k]
-        return self.TOKEN.sub(one, s)
+        if s.lower().startswith(".param"):
+            return self.formula(s)
+        a, eq, b = s.partition("=") if s[0] in "Bb" else (s, "", "")
+        # формулы в {} и '' — по правилам выражения, остальное — имена
+        out = "".join(self.formula(x) if i % 2 else self.NAME.sub(self._one, x)
+                      for i, x in enumerate(re.split(r"(\{[^}]*\}|'[^']*')", a)))
+        return out + eq + self.formula(b)
 
     def show(self, s):
         """Обратно: имена в сообщениях движка и в названиях векторов."""
@@ -346,7 +367,7 @@ class Deck:
 
                 def quote(m):
                     return m.group(1) + "(" + ",".join(
-                        x if re.match(r"^\w+$", x) else f'"{x}"' for x in re.split(r"\s*,\s*", m.group(2))) + ")"
+                        x if re.match(r"^([A-Za-z_]\w*|\d+)$", x) else f'"{x}"' for x in re.split(r"\s*,\s*", m.group(2))) + ")"
                 expr = re.sub(r'\b(v[a-z]*)\(\s*([^\s"(),]+(?:\s*,\s*[^\s"(),]+)?)\s*\)', quote, " ".join(a[2:]), flags=re.I)
                 self.lets.append((n, a[0].lower(), a[1].lower(), expr))
             elif k in ("tol", "range", "sweep"):
@@ -670,6 +691,19 @@ class Deck:
 
     # ---- текст для ngspice
 
+    @staticmethod
+    def _inward(s, kind, card):
+        """AT= на самом конце .ac или .dc сдвигает внутрь на 1e-8: последняя точка из-за округления чуть меньше конца,
+        и ngspice отказал бы «out of interval»."""
+        w, m = card.split(), re.search(r"\bat\s*=\s*(\S+)", s, re.I)
+        a = {"ac": (3, 4), "dc": (2, 3)}.get(kind)
+        if not m or not a or len(w) <= a[1] or not all(NUM.match(x) for x in (m.group(1), w[a[0]], w[a[1]])):
+            return s
+        at, lo, hi = num(m.group(1)), num(w[a[0]]), num(w[a[1]])
+        if abs(at - hi) > 1e-6 * abs(hi - lo):
+            return s
+        return s[:m.start(1)] + f"{hi - 1e-8 * (hi - lo):.15g}" + s[m.end(1):]
+
     def reltol(self):
         """reltol для проверки сходимости: вдесятеро строже заданного, не слабее 1e-4 и не мельче 1e-7."""
         v = 1e-3
@@ -707,7 +741,7 @@ class Deck:
                 out.append(f".meas tran zz_stop PARAM='{bare(w[2])}'")
         for _, k, name, s in self.meas:
             if k == kind:
-                out.append(s)
+                out.append(self._inward(s, kind, card))
                 # Границы окна, заданные формулой, считает сам ngspice — их значения нужны для проверки окна
                 for tag, x in window(s).items():
                     if not NUM.match(x):
@@ -883,10 +917,11 @@ class Engine:
                 out["axis"] = [min(v), max(v), v[-1]]
                 # Сколько расчётных точек попало в окно каждого измерения: при нуле точек MAX и AVG молча дают 0
                 for name, (a, b) in wins.items():
+                    # граница формулой взята из печати ngspice, там 6 знаков; граница числом — точная
+                    ea, eb = (1e-12 if isinstance(x, float) else 1e-5 for x in (a, b))
                     a, b = (x if isinstance(x, float) else out["meas"].get(x) for x in (a, b))
                     if a is not None and b is not None:
-                        eps = 1e-9 * max(abs(a), abs(b))
-                        out["inside"][name] = sum(a - eps <= t <= b + eps for t in v)
+                        out["inside"][name] = sum(a - ea * abs(a) <= t <= b + eb * abs(b) for t in v)
                 if ax[0] == "frequency":
                     # Без источника с AC все напряжения — нули, и верхний предел прошёл бы
                     out["silent"] = all(max(x, default=0) == 0 for n, x in self.vectors(names).items() if n != ax[0])
@@ -999,7 +1034,7 @@ def check_window(name, s, got, axis, inside):
     if not lim or not axis:
         return "", ""
     lo, hi = axis[:2]
-    eps = 1e-6 * max(abs(lo), abs(hi), hi - lo)
+    eps = 1e-5 * max(abs(lo), abs(hi), hi - lo)
     if any(v < lo - eps or v > hi + eps for v in lim.values()):
         return f"окно {' '.join(f'{k.upper()}={fmt(v)}' for k, v in lim.items())} выходит за расчёт {fmt(lo)} … {fmt(hi)}", ""
     if "from" in lim and "to" in lim and lim["from"] >= lim["to"]:
@@ -1022,16 +1057,19 @@ def simulate(deck, dll, cases, deadline, vec_first=False):
             if k == kind and w:
                 wins[kind][name] = [(num(w[t]) if NUM.match(w[t]) else f"zz_{t}_{name}") if t in w else far
                                     for t, far in (("from", -1e300), ("to", 1e300))]
+    plan = []
     for i, c in enumerate(cases):
-        for a in deck.analyses:
+        plan.append([a for a in deck.analyses if a[1] in c.get("only", ANALYSES)])
+        for a in plan[-1]:
             tasks.append({"lines": deck.render(a, c.get("override"), c.get("temp"), c.get("refine", False)),
-                          "lets": [(n, deck.alias.hide(e)) for _, k, n, e in deck.lets if k == a[1]],
+                          "lets": [(n, deck.alias.formula(e)) for _, k, n, e in deck.lets if k == a[1]],
                           "wins": wins[a[1]], "vec": vec_first and i == 0})
     res, note = execute(deck, dll, tasks, deadline)
-    out, k = [], len(deck.analyses)
+    out, pos = [], 0
     for i, c in enumerate(cases):
         r = {"case": c, "meas": {}, "bad": [], "warn": [], "vec": {}, "why": {}, "log": []}
-        for a, x in zip(deck.analyses, res[i * k:(i + 1) * k]):
+        part, pos = res[pos:pos + len(plan[i])], pos + len(plan[i])
+        for a, x in zip(plan[i], part):
             kind = a[1]
             if x is None:
                 r["bad"].append(f".{kind}: {note or 'нет ответа от ngspice'}")
@@ -1060,7 +1098,7 @@ def simulate(deck, dll, cases, deadline, vec_first=False):
                     end, step = num(w[3]), abs(num(w[4]))
                     if min(abs(end - x["axis"][0]), abs(end - x["axis"][1])) > 0.01 * step:
                         r["warn"].append(f".dc: шаг {w[4]} не попадает в конец {w[3]}, край не посчитан")
-            if stop is not None and x["points"] and (x["axis"] is None or x["axis"][2] < stop * (1 - 1e-6)):
+            if stop is not None and x["points"] and (x["axis"] is None or x["axis"][2] < stop * (1 - 1e-5)):
                 r["bad"].append(f".tran: расчёт дошёл только до {fmt(x['axis'] and x['axis'][2])}с из {fmt(stop)}с")
             want = {m[2]: m[3] for m in deck.meas + deck.lets if m[1] == kind}
             for n, s in want.items():
@@ -1126,17 +1164,17 @@ def idle(deck, res):
         at[(frozenset(o.items()), r["case"]["temp"])] = r["meas"]
     out = []
     for n in deck.vars:
-        lo, hi = deck.limits(n)
+        first, *rest = deck.points(n)
         moved = known = False
         for (key, t), m in at.items():
             o = dict(key)
-            if o.get(n) != lo:
+            if o.get(n) != first:
                 continue
-            o[n] = hi
-            m2 = at.get((frozenset(o.items()), t))
-            if m2 is not None and m and m2:
-                known = True
-                moved |= any(m.get(k) != m2.get(k) for k in set(m) | set(m2))
+            for x in rest:
+                m2 = at.get((frozenset(dict(o, **{n: x}).items()), t))
+                if m2 is not None and m and m2:
+                    known = True
+                    moved |= any(m.get(k) != m2.get(k) for k in set(m) | set(m2))
         if known and not moved:
             out.append(n)
     return out
@@ -1238,7 +1276,8 @@ def write_plot(path, vec, want, rng):
     kind = next((k for k in ("tran", "ac", "dc") if k in vec), None)
     if not kind:
         raise DeckError("--plot: нужен анализ .tran, .ac или .dc")
-    v = vec[kind]
+    # имя, начинающееся с цифры, библиотека отдаёт как «v(3v3)», остальные — без скобок
+    v = {re.sub(r"^v\((.+)\)$", r"\1", k.lower()): x for k, x in vec[kind].items()}
     xs_name = {"tran": "time", "ac": "frequency"}.get(kind) or next((k for k in v if k.endswith("-sweep")), None)
     if xs_name not in v:
         raise DeckError("--plot: не найдена ось X")
@@ -1429,29 +1468,54 @@ def report(deck, args):
     if args.refine and nom["bad"]:
         print("\nСходимость не проверялась: номинал посчитан с ошибками.")
     elif args.refine:
-        fine = simulate(deck, dll, [dict(nom["case"], refine=True)], deadline)[0]
-        how = {"tran": "наибольший шаг .tran вчетверо мельче", "ac": "точек .ac в 16 раз больше", "dc": "шаг .dc вчетверо мельче"}
-        parts = [how[k] for _, k, _ in deck.analyses if k in how] + [f"reltol {deck.reltol():g}"]
-        print(f"\nСходимость ({', '.join(parts)}):")
+        # Пик или порог в .ac и .dc попадает между точками в каждом углу по-своему, поэтому их проверяем на всех прогонах.
+        # .tran мельче считать долго: номинал и прогоны, давшие крайние значения проверяемых измерений
         kinds = {m[2]: m[1] for m in deck.meas + deck.lets}
+        have = {k for _, k, _ in deck.analyses}
+        grid, slow = have & {"ac", "dc"}, have - {"ac", "dc"}
+        pick = [0]
+        for m in deck.checks:
+            v = [(x["meas"][m], i) for i, x in enumerate(res) if m in x["meas"]]
+            if v and kinds[m] in slow:
+                pick += [max(v)[1], min(v)[1]]
+        pick = list(dict.fromkeys(pick))
+        todo = [(i, grid) for i in range(len(res)) if grid] + [(i, slow) for i in pick if slow]
+        fine = simulate(deck, dll, [{"override": res[i]["case"]["override"], "temp": res[i]["case"]["temp"],
+                                     "refine": True, "only": only} for i, only in todo], deadline)
+        how = {"tran": "наибольший шаг .tran вчетверо мельче", "ac": "точек .ac в 16 раз больше", "dc": "шаг .dc вчетверо мельче"}
+        print(f"\nСходимость ({', '.join([how[k] for k in how if k in have] + [f'reltol {deck.reltol():g}'])}):")
+        if len(res) > 1:
+            print("  проверено прогонов: " + ", ".join([f".{k} — все {len(res)}" for k in sorted(grid)]
+                                                       + [f".{k} — {len(pick)} (номинал и крайние)" for k in sorted(slow)]))
         for n in names:
-            a, b = nom["meas"].get(n), fine["meas"].get(n)
-            if a is None or b is None:
-                print(f"  {n}: {NOT}")
+            worst_d, fails, seen = None, [], 0
+            for (i, only), x in zip(todo, fine):
+                if kinds[n] not in only:
+                    continue
+                a, b = res[i]["meas"].get(n), x["meas"].get(n)
+                if a is None or b is None:
+                    fails.append((i, a, b))
+                    continue
+                seen += 1
+                d = abs(a - b) / max(abs(a), abs(b), 1e-30) * 100
+                # Для величины около нуля доля от неё самой ничего не значит: сравниваем с расстоянием до предела
+                far = [abs(p - q) for p in (a, b) for q in deck.checks.get(n, (None, None))[:2] if q is not None]
+                if not ((d <= args.refine_limit or max(abs(a), abs(b)) < 1e-12 or (far and abs(a - b) <= 0.05 * min(far)))
+                        and judge(deck, n, a) == judge(deck, n, b)):
+                    fails.append((i, a, b))
+                if worst_d is None or d > worst_d[0]:
+                    worst_d = (d, i, a, b)
+            if worst_d:
+                d, i, a, b = worst_d
+                print(f"  {n}: {fmt(a)} -> {fmt(b)}, разница {d:.2g} %" + (f"   [{label(res[i]['case'])}]" if seen > 1 else ""))
+            if fails:
                 worst = NOT
-                continue
-            d = abs(a - b) / max(abs(a), abs(b), 1e-30) * 100
-            # Для величины около нуля доля от неё самой ничего не значит: сравниваем с расстоянием до предела
-            far = [abs(x - y) for x in (a, b) for y in deck.checks.get(n, (None, None))[:2] if y is not None]
-            ok = (d <= args.refine_limit or max(abs(a), abs(b)) < 1e-12 or (far and abs(a - b) <= 0.05 * min(far))) \
-                and judge(deck, n, a) == judge(deck, n, b)
-            print(f"  {n}: {fmt(a)} -> {fmt(b)}, разница {d:.2g} %"
-                  + ("" if ok else f"  НЕ СОШЛОСЬ: мельче шаг .{kinds[n]} в самом файле"))
-            if not ok:
-                worst = NOT
-        for s in fine["bad"]:
+                i, a, b = fails[0]
+                print(f"  {n}: НЕ СОШЛОСЬ в {len(fails)} прогонах, первый [{label(res[i]['case'])}]: {fmt(a)} -> {fmt(b)}; "
+                      f"мельче шаг .{kinds[n]} в самом файле")
+        for t in dict.fromkeys(t for x in fine for t in x["bad"]):
             worst = NOT
-            print(f"  {s}")
+            print(f"  {t}")
 
     if doubt:
         worst = NOT
